@@ -177,3 +177,5 @@ specs:
       status: done
     - name: lore-hybrid-retrieval
       status: done
+    - name: frontend-pwa
+      status: done
