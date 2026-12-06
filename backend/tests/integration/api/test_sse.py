@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from io import StringIO
@@ -19,6 +20,7 @@ from smeshariki_ai.agent import (
 )
 from smeshariki_ai.api import create_app
 from smeshariki_ai.application import AgentService, InMemoryDialogEventBroker
+from smeshariki_ai.application.events import DialogEvent, DialogEventType
 from smeshariki_ai.auth import (
     Argon2PasswordHasher,
     AuthConfig,
@@ -28,6 +30,8 @@ from smeshariki_ai.auth import (
     InMemoryTokenBlacklist,
     InMemoryUserStore,
 )
+from smeshariki_ai.cache import RedisConfig, create_redis
+from smeshariki_ai.cache.dialog_streams import KEY_PREFIX, RedisDialogEventBroker
 from smeshariki_ai.dialogs import InMemoryHistoryStore
 from smeshariki_ai.observability import EventFormatter
 
@@ -67,10 +71,13 @@ async def test_sse_stream_returns_ready_and_ordered_message_events() -> None:
     service = AgentService(StreamingAgent(), store, InMemoryDialogEventBroker())
     dialog_id = await service.start_dialog(TEST_USER.id)
     client = make_client(service)
+    run_id = uuid4()
 
     async def drive_dialog() -> None:
         await asyncio.sleep(0)
-        await service.submit(TEST_USER.id, dialog_id, UserRequest(content="question"))
+        await service.submit(
+            TEST_USER.id, dialog_id, UserRequest(content="question"), run_id=run_id
+        )
         while len(await store.get(TEST_USER.id, dialog_id)) != 2:
             await asyncio.sleep(0)
         await service.shutdown()
@@ -85,10 +92,10 @@ async def test_sse_stream_returns_ready_and_ordered_message_events() -> None:
     assert response.headers["cache-control"] == "no-cache"
     assert response.text.split("\n\n")[:-1] == [
         f'event: ready\ndata: {{"dialog_id":"{dialog_id}"}}',
-        "event: message_start\ndata: {}",
-        'event: message_delta\ndata: {"delta":"Привет"}',
-        'event: message_delta\ndata: {"delta":", Крош!"}',
-        'event: message_end\ndata: {"message_id":2}',
+        f'event: message_start\ndata: {{"run_id":"{run_id}"}}',
+        f'event: message_delta\ndata: {{"delta":"Привет","run_id":"{run_id}","delta_index":1}}',
+        f'event: message_delta\ndata: {{"delta":", Крош!","run_id":"{run_id}","delta_index":2}}',
+        f'event: message_end\ndata: {{"message_id":2,"run_id":"{run_id}"}}',
     ]
 
 
@@ -112,6 +119,154 @@ async def test_sse_sends_heartbeat_while_dialog_is_idle() -> None:
     await stopper
 
     assert ": keep-alive\n\n" in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "from_start", [True, False], ids=["after-query", "last-event-id"]
+)
+async def test_sse_replays_redis_events(from_start: bool) -> None:
+    redis_url = os.environ.get("TEST_REDIS_URL")
+    if not redis_url:
+        pytest.skip("TEST_REDIS_URL is not set")
+    redis = create_redis(RedisConfig(url=redis_url))
+    broker = RedisDialogEventBroker(redis)
+    service = AgentService(StreamingAgent(), InMemoryHistoryStore(), broker)
+    app = create_app(service, auth_service=static_auth_service())
+    dialog_id = await service.start_dialog(TEST_USER.id)
+    run_id = uuid4()
+    first = await broker.subscribe(dialog_id)
+    ended = asyncio.Event()
+    frames: list[bytes] = []
+
+    async def send(message: dict) -> None:
+        if message["type"] == "http.response.start":
+            assert message["status"] == 200
+        elif body := message.get("body"):
+            frames.append(body)
+            if b"event: message_end\n" in body:
+                ended.set()
+
+    async def receive() -> dict:
+        await ended.wait()
+        return {"type": "http.disconnect"}
+
+    try:
+        async with asyncio.timeout(5):
+            for index in range(1, 80):
+                await broker.publish(
+                    dialog_id,
+                    DialogEvent(
+                        type=DialogEventType.MESSAGE_DELTA,
+                        run_id=run_id,
+                        delta_index=index,
+                        delta="текст",
+                    ),
+                )
+            await broker.publish(
+                dialog_id,
+                DialogEvent(
+                    type=DialogEventType.MESSAGE_END, run_id=run_id, message_id=2
+                ),
+            )
+            cursor = await first.receive()
+            assert cursor is not None and cursor.stream_id
+            await broker.unsubscribe(first)
+            path = f"/api/v1/dialogs/{dialog_id}/events"
+            headers = [
+                (
+                    b"cookie",
+                    "; ".join(f"{k}={v}" for k, v in AUTH_COOKIES.items()).encode(),
+                ),
+            ]
+            if not from_start:
+                headers.append((b"last-event-id", cursor.stream_id.encode()))
+            await app(
+                {
+                    "type": "http",
+                    "asgi": {"version": "3.0", "spec_version": "2.3"},
+                    "method": "GET",
+                    "scheme": "http",
+                    "path": path,
+                    "query_string": b"after=0-0",
+                    "headers": headers,
+                },
+                receive,
+                send,
+            )
+        assert frames[0].startswith(b"event: ready\n")
+        assert all(frame.startswith(b"id: ") for frame in frames[1:])
+        payloads = [
+            json.loads(frame.decode().split("\ndata: ", 1)[1]) for frame in frames[1:]
+        ]
+        assert [item["delta_index"] for item in payloads[:-1]] == list(
+            range(1 if from_start else 2, 80)
+        )
+        assert payloads[-1] == {"run_id": str(run_id), "message_id": 2}
+    finally:
+        await service.shutdown()
+        await redis.delete(KEY_PREFIX + str(dialog_id))
+        await redis.aclose()
+
+
+@pytest.mark.asyncio
+async def test_sse_runs_session_checks_during_regular_message_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checked = asyncio.Event()
+
+    class ActiveAgent:
+        async def run(
+            self, history: Sequence[Message], request: UserRequest
+        ) -> AsyncIterator[AgentStreamEvent]:
+            deltas = []
+            while not checked.is_set():
+                deltas.append("Крош ")
+                yield AgentTextDelta(content=deltas[-1])
+                await asyncio.sleep(0.001)
+            yield AgentResponse(content="".join(deltas))
+
+    auth = static_auth_service()
+    verify = auth.verify_session
+
+    async def observe_check(access_token: str):
+        user = await verify(access_token)
+        checked.set()
+        return user
+
+    monkeypatch.setattr(auth, "verify_session", observe_check)
+    store = InMemoryHistoryStore()
+    service = AgentService(ActiveAgent(), store, InMemoryDialogEventBroker())
+    dialog_id = await service.start_dialog(TEST_USER.id)
+    app = create_app(service, heartbeat_seconds=0.03, auth_service=auth)
+
+    async def drive_dialog() -> None:
+        await asyncio.sleep(0)
+        await service.submit(TEST_USER.id, dialog_id, UserRequest(content="question"))
+        while not await store.get(TEST_USER.id, dialog_id):
+            await asyncio.sleep(0.001)
+        await service.shutdown()
+
+    driver = asyncio.create_task(drive_dialog())
+    try:
+        async with (
+            asyncio.timeout(1),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                cookies=AUTH_COOKIES,
+            ) as client,
+        ):
+            response = await client.get(f"/api/v1/dialogs/{dialog_id}/events")
+            await driver
+    finally:
+        driver.cancel()
+        await asyncio.gather(driver, return_exceptions=True)
+        await service.shutdown()
+
+    assert checked.is_set()
+    assert "event: message_delta" in response.text
+    assert "event: message_end" in response.text
 
 
 @pytest.mark.asyncio

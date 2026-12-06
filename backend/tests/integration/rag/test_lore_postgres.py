@@ -25,7 +25,9 @@ from smeshariki_ai.rag.lore.services import LoadLore, SearchLore
 from smeshariki_ai.rag.lore.tools import SearchLoreTool
 
 
-def write_package(root: Path, documents: dict[str, str]) -> None:
+def write_package(
+    root: Path, documents: dict[str, str], *, tags: dict[str, str] | None = None
+) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "package.yaml").write_text("format_version: 1\n", encoding="utf-8")
     documents_dir = root / "documents"
@@ -36,7 +38,8 @@ def write_package(root: Path, documents: dict[str, str]) -> None:
             "title: " + name.upper() + "\n"
             "text: |\n"
             f"  {content}\n"
-            "source: Синтетика\n",
+            "source: Синтетика\n"
+            + (f"tags: [{tags[name]}]\n" if tags and name in tags else ""),
             encoding="utf-8",
         )
 
@@ -223,6 +226,7 @@ async def test_postgres_dense_index_returns_persisted_vectors(
             "b": "Статус оплаты в приложении.",
             "c": "Возврат билета через кассу.",
         },
+        tags={"b": "dialogue", "c": "facts"},
     )
     analyzer = SimpleAnalyzer()
     provider = FakeEmbeddingProvider(dimension=384)
@@ -240,6 +244,9 @@ async def test_postgres_dense_index_returns_persisted_vectors(
     assert stored == 3
     assert hits[0].document_id == "a"
     assert [hit.rank for hit in hits] == [1, 2]
+
+    filtered = await dense.search("возврат оплаты", limit=1, tags=("dialogue",))
+    assert [hit.document_id for hit in filtered] == ["b"]
 
     merged = await SearchLore(PostgresBm25Index(engine), analyzer, dense=dense).search(
         LoreQuery(text="возврат оплаты", top_k=3)

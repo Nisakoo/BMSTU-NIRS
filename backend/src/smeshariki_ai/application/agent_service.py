@@ -3,7 +3,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Collection, Sequence
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from smeshariki_ai.agent import (
     AgentResponse,
@@ -13,7 +13,10 @@ from smeshariki_ai.agent import (
     MessageRole,
     UserRequest,
 )
-from smeshariki_ai.application.errors import AgentServiceUnavailableError
+from smeshariki_ai.application.errors import (
+    AgentServiceUnavailableError,
+    DialogEventStoreUnavailableError,
+)
 from smeshariki_ai.application.event_broker import DialogEventBroker
 from smeshariki_ai.application.events import (
     DialogEvent,
@@ -22,12 +25,17 @@ from smeshariki_ai.application.events import (
 )
 from smeshariki_ai.dialogs import (
     REPORT_NEWS_LIMIT,
+    DialogNotFoundError,
+    DialogRun,
+    DialogStoreUnavailableError,
     DialogSummary,
     DialogTranscript,
     HistoryStore,
     ReportNews,
     ReportReason,
+    RunStatus,
 )
+from smeshariki_ai.dialogs.models import ACTIVE_RUN_STATUSES
 from smeshariki_ai.observability import bind_context, log_event, utc_now
 
 logger = logging.getLogger(__name__)
@@ -56,7 +64,10 @@ class AgentService:
         self._state_lock = asyncio.Lock()
         self._accepting = True
         self._dialog_tails: dict[UUID, asyncio.Task[None]] = {}
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._tasks: dict[tuple[UUID, UUID], asyncio.Task[None]] = {}
+
+    async def startup(self) -> None:
+        await self._history_store.interrupt_runs()
 
     async def start_dialog(self, user_id: UUID) -> UUID:
         async with self._state_lock:
@@ -137,36 +148,60 @@ class AgentService:
         log_event(logger, logging.INFO, "dialog.report.news_seen", count=count)
 
     async def submit(
-        self, user_id: UUID, dialog_id: UUID, request: UserRequest
-    ) -> None:
-        await self._history_store.get(user_id, dialog_id)
-
+        self,
+        user_id: UUID,
+        dialog_id: UUID,
+        request: UserRequest,
+        *,
+        run_id: UUID | None = None,
+    ) -> UUID:
+        run_id = run_id or uuid4()
         async with self._state_lock:
             self._ensure_accepting()
+            if not await self._history_store.create_run(user_id, dialog_id, run_id):
+                return run_id
             previous_task = self._dialog_tails.get(dialog_id)
             with bind_context(dialog_id=str(dialog_id)):
                 task = asyncio.create_task(
-                    self._run_after(previous_task, user_id, dialog_id, request),
+                    self._run_after(previous_task, user_id, dialog_id, run_id, request),
                     name=f"agent-dialog-{dialog_id}",
                 )
             self._dialog_tails[dialog_id] = task
-            self._tasks.add(task)
+            self._tasks[(dialog_id, run_id)] = task
             task.add_done_callback(
-                lambda completed, current_dialog_id=dialog_id: self._task_done(
-                    current_dialog_id,
-                    completed,
-                )
+                lambda completed: self._task_done(dialog_id, run_id, completed)
             )
 
         log_event(
             logger, logging.INFO, "dialog.request.accepted", dialog_id=str(dialog_id)
         )
+        return run_id
 
-    async def subscribe(self, user_id: UUID, dialog_id: UUID) -> DialogSubscription:
+    async def run_status(
+        self, user_id: UUID, dialog_id: UUID, run_id: UUID
+    ) -> DialogRun:
+        async with self._state_lock:
+            run = await self._history_store.get_run(user_id, dialog_id, run_id)
+            if (
+                run.status not in ACTIVE_RUN_STATUSES
+                or (dialog_id, run_id) in self._tasks
+            ):
+                return run
+            # A task may have ended while its final DB update was unavailable.
+            await self._history_store.update_run(
+                dialog_id, run_id, RunStatus.INTERRUPTED
+            )
+            return await self._history_store.get_run(user_id, dialog_id, run_id)
+
+    async def subscribe(
+        self, user_id: UUID, dialog_id: UUID, *, last_event_id: str | None = None
+    ) -> DialogSubscription:
         await self._history_store.get(user_id, dialog_id)
         async with self._state_lock:
             self._ensure_accepting()
-            subscription = await self._event_broker.subscribe(dialog_id)
+            subscription = await self._event_broker.subscribe(
+                dialog_id, last_event_id=last_event_id
+            )
         log_event(
             logger, logging.INFO, "dialog.subscription.opened", dialog_id=str(dialog_id)
         )
@@ -184,7 +219,7 @@ class AgentService:
     async def shutdown(self) -> None:
         async with self._state_lock:
             self._accepting = False
-            tasks = tuple(self._tasks)
+            tasks = tuple(self._tasks.values())
             for task in tasks:
                 task.cancel()
 
@@ -193,13 +228,18 @@ class AgentService:
 
         self._tasks.clear()
         self._dialog_tails.clear()
-        await self._event_broker.shutdown()
+        try:
+            if tasks:
+                await self._history_store.interrupt_runs()
+        finally:
+            await self._event_broker.shutdown()
 
     async def _run_after(
         self,
         previous_task: asyncio.Task[None] | None,
         user_id: UUID,
         dialog_id: UUID,
+        run_id: UUID,
         request: UserRequest,
     ) -> None:
         started_at = utc_now()
@@ -208,24 +248,33 @@ class AgentService:
             if previous_task is not None:
                 await previous_task
 
+            if not await self._history_store.update_run(
+                dialog_id, run_id, RunStatus.RUNNING
+            ):
+                raise DialogNotFoundError(dialog_id)
             log_event(
                 logger, logging.INFO, "dialog.run.started", dialog_id=str(dialog_id)
             )
-            await self._event_broker.publish(
+            streaming = await self._publish(
                 dialog_id,
-                DialogEvent(type=DialogEventType.MESSAGE_START),
+                DialogEvent(type=DialogEventType.MESSAGE_START, run_id=run_id),
             )
             history = await self._history_store.get(user_id, dialog_id)
             response: AgentResponse | None = None
+            delta_index = 0
             async for event in self._agent.run(history, request):
                 if isinstance(event, AgentTextDelta):
-                    await self._event_broker.publish(
-                        dialog_id,
-                        DialogEvent(
-                            type=DialogEventType.MESSAGE_DELTA,
-                            delta=event.content,
-                        ),
-                    )
+                    if streaming:
+                        delta_index += 1
+                        streaming = await self._publish(
+                            dialog_id,
+                            DialogEvent(
+                                type=DialogEventType.MESSAGE_DELTA,
+                                run_id=run_id,
+                                delta_index=delta_index,
+                                delta=event.content,
+                            ),
+                        )
                 elif isinstance(event, AgentResponse):
                     response = event
 
@@ -237,6 +286,7 @@ class AgentService:
                     Message(role=MessageRole.USER, content=request.content),
                     Message(role=MessageRole.ASSISTANT, content=response.content),
                 ),
+                run_id=run_id,
             )
             log_event(
                 logger,
@@ -244,10 +294,12 @@ class AgentService:
                 "dialog.history.persisted",
                 dialog_id=str(dialog_id),
             )
-            await self._event_broker.publish(
+            await self._publish(
                 dialog_id,
                 DialogEvent(
-                    type=DialogEventType.MESSAGE_END, message_id=message_ids[-1]
+                    type=DialogEventType.MESSAGE_END,
+                    run_id=run_id,
+                    message_id=message_ids[-1],
                 ),
             )
             log_event(
@@ -260,7 +312,8 @@ class AgentService:
                 outcome="completed",
             )
         except asyncio.CancelledError:
-            await self._publish_error(dialog_id)
+            if await self._fail_run(dialog_id, run_id, RunStatus.INTERRUPTED):
+                await self._publish_error(dialog_id, run_id)
             log_event(
                 logger,
                 logging.INFO,
@@ -272,7 +325,9 @@ class AgentService:
             )
             raise
         except Exception as error:
-            await self._publish_error(dialog_id)
+            changed = await self._fail_run(dialog_id, run_id, RunStatus.FAILED)
+            if changed or isinstance(error, DialogNotFoundError):
+                await self._publish_error(dialog_id, run_id)
             log_event(
                 logger,
                 logging.ERROR,
@@ -284,18 +339,46 @@ class AgentService:
                 outcome="failed",
             )
 
-    async def _publish_error(self, dialog_id: UUID) -> None:
-        await self._event_broker.publish(
+    async def _fail_run(self, dialog_id: UUID, run_id: UUID, status: RunStatus) -> bool:
+        try:
+            return await self._history_store.update_run(dialog_id, run_id, status)
+        except DialogStoreUnavailableError:
+            log_event(
+                logger,
+                logging.WARNING,
+                "dialog.run.status_unavailable",
+                dialog_id=str(dialog_id),
+            )
+            return False
+
+    async def _publish(self, dialog_id: UUID, event: DialogEvent) -> bool:
+        try:
+            await self._event_broker.publish(dialog_id, event)
+        except DialogEventStoreUnavailableError:
+            log_event(
+                logger,
+                logging.WARNING,
+                "dialog.stream.publish_failed",
+                dialog_id=str(dialog_id),
+            )
+            return False
+        return True
+
+    async def _publish_error(self, dialog_id: UUID, run_id: UUID) -> None:
+        await self._publish(
             dialog_id,
             DialogEvent(
                 type=DialogEventType.MESSAGE_ERROR,
+                run_id=run_id,
                 code="agent_error",
                 message="Agent request failed.",
             ),
         )
 
-    def _task_done(self, dialog_id: UUID, task: asyncio.Task[None]) -> None:
-        self._tasks.discard(task)
+    def _task_done(
+        self, dialog_id: UUID, run_id: UUID, task: asyncio.Task[None]
+    ) -> None:
+        self._tasks.pop((dialog_id, run_id), None)
         if self._dialog_tails.get(dialog_id) is task:
             self._dialog_tails.pop(dialog_id, None)
 

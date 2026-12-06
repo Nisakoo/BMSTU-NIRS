@@ -9,7 +9,19 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from smeshariki_ai.admin import ReportStatus
-from smeshariki_ai.agent import Message, MessageRole
+from smeshariki_ai.agent import (
+    AgentResponse,
+    AgentStreamEvent,
+    Message,
+    MessageRole,
+    UserRequest,
+)
+from smeshariki_ai.application import (
+    AgentService,
+    DialogEvent,
+    DialogEventStoreUnavailableError,
+    InMemoryDialogEventBroker,
+)
 from smeshariki_ai.auth import Role
 from smeshariki_ai.db import (
     DatabaseConfig,
@@ -27,6 +39,7 @@ from smeshariki_ai.dialogs import (
     ReportNews,
     ReportReason,
     ReportState,
+    RunStatus,
     dialog_title,
 )
 
@@ -71,6 +84,69 @@ def pair(question: str, answer: str = "answer") -> tuple[Message, Message]:
         Message(role=MessageRole.USER, content=question),
         Message(role=MessageRole.ASSISTANT, content=answer),
     )
+
+
+async def test_run_completion_and_messages_commit_together(engine: AsyncEngine) -> None:
+    owner = await add_user(engine, "krosh")
+    store = PostgresHistoryStore(engine)
+    dialog_id, run_id = await store.create(owner), uuid4()
+    assert await store.create_run(owner, dialog_id, run_id)
+    assert not await store.create_run(owner, dialog_id, run_id)
+
+    with pytest.raises(DialogNotFoundError):
+        await store.append(dialog_id, pair("premature"), run_id=run_id)
+    assert await store.get(owner, dialog_id) == ()
+    assert (await store.get_run(owner, dialog_id, run_id)).status is RunStatus.QUEUED
+
+    assert await store.update_run(dialog_id, run_id, RunStatus.RUNNING)
+    ids = await store.append(dialog_id, pair("finished"), run_id=run_id)
+    saved = await store.get_run(owner, dialog_id, run_id)
+    assert saved.status is RunStatus.COMPLETED
+    assert saved.message_id == ids[-1]
+    assert (await store.transcript(owner, dialog_id)).messages[
+        -1
+    ].id == saved.message_id
+    assert not await store.update_run(dialog_id, run_id, RunStatus.FAILED)
+
+
+async def test_startup_interrupts_orphans_and_redis_failure_does_not_lose_result(
+    engine: AsyncEngine,
+) -> None:
+    owner = await add_user(engine, "krosh")
+    store = PostgresHistoryStore(engine)
+    dialog_id, orphan_id = await store.create(owner), uuid4()
+    await store.create_run(owner, dialog_id, orphan_id)
+    await store.update_run(dialog_id, orphan_id, RunStatus.RUNNING)
+
+    class BrokenBroker(InMemoryDialogEventBroker):
+        async def publish(self, dialog_id: UUID, event: DialogEvent) -> None:
+            raise DialogEventStoreUnavailableError
+
+    class StoryAgent:
+        async def run(
+            self, history: tuple[Message, ...], request: UserRequest
+        ) -> AsyncIterator[AgentStreamEvent]:
+            yield AgentResponse(content="Сохранённый ответ")
+
+    service = AgentService(StoryAgent(), store, BrokenBroker())
+    try:
+        await service.startup()
+        assert (
+            await service.run_status(owner, dialog_id, orphan_id)
+        ).status is RunStatus.INTERRUPTED
+        run_id = await service.submit(
+            owner, dialog_id, UserRequest(content="Новый запрос")
+        )
+        async with asyncio.timeout(2):
+            while (
+                saved := await service.run_status(owner, dialog_id, run_id)
+            ).status is not RunStatus.COMPLETED:
+                await asyncio.sleep(0)
+        assert (await store.transcript(owner, dialog_id)).messages[
+            -1
+        ].id == saved.message_id
+    finally:
+        await service.shutdown()
 
 
 async def test_history_is_ordered_titled_and_owned(engine: AsyncEngine) -> None:

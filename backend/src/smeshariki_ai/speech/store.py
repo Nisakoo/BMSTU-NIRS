@@ -17,10 +17,6 @@ class MessageAudioStore(ABC):
         """Return voices with an existing Ceph object for each message."""
 
     @abstractmethod
-    async def object_keys(self, message_ids: Collection[int]) -> tuple[str, ...]:
-        """Return Ceph keys belonging to the messages."""
-
-    @abstractmethod
     async def start(
         self,
         message_id: int,
@@ -72,4 +68,5 @@ class MessageAudioStore(ABC):
         object_key: str,
         size_bytes: int,
         etag: str,
-    ) -> None: ...
+    ) -> bool:
+        """Return whether the legacy row was updated to point to the Ceph object."""

@@ -98,8 +98,9 @@ MP3-файлы озвучки хранятся в Ceph RGW-совместимо�
 `docker compose --env-file docker/.env -f docker/compose.yaml build backend`
 и затем запустите сервис `migrate` командой `run --rm migrate` с теми же
 параметрами Compose. Данные PostgreSQL хранятся в томе
-`smeshariki-ai_postgres-data`; Redis работает без персистентности, так как
-записи blacklist живут не дольше access-токена. Пароль PostgreSQL применяется
+`smeshariki-ai_postgres-data`. Redis без персистентности хранит blacklist и
+кратковременные фрагменты ответов. После потери потока чат получает статус
+генерации и готовый ответ через PostgreSQL. Пароль PostgreSQL применяется
 только при первой инициализации тома: после его смены удалите том командой
 `docker compose -f docker/compose.yaml down -v` (данные будут потеряны).
 

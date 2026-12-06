@@ -6,6 +6,8 @@ import { readVoice, saveVoice } from "./options";
 import { selectedDialog, rememberDialog, pendingTurn, clearTurn, writeTurn, PENDING_WINDOW_MS, type PendingTurn } from "./selection";
 import { busy, initialState, reduceChat } from "./state";
 
+const RUN_CHECK_MS = 3000;
+
 export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string) => void) {
   const store = createStore({ ...initialState, voice: readVoice() }, reduceChat);
   const { dispatch, getState } = store;
@@ -18,8 +20,7 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   let retryTimer: number | undefined;
   let buffer: [DialogEventType, unknown][] = [];
 
-  // The stream has no replay or running-task flag. On reload, subscribe first,
-  // then read the committed transcript while listening for newer commits.
+  // On reload, subscribe before reading the committed transcript.
   interface Recovery {
     id: string;
     reading: boolean;
@@ -31,9 +32,19 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   let recovery: Recovery | null = null;
   let localTurn: PendingTurn | null = null;
   let recoveryDeadline: number | undefined;
+  let runTimer: number | undefined;
+  let checkingRun: PendingTurn | null = null;
+  let resumeCursor: string | undefined;
+  let nextDelta = 1;
+
+  function activeTurn() {
+    return localTurn ?? recovery?.pending ?? null;
+  }
 
   function finishTurn() {
     window.clearTimeout(recoveryDeadline);
+    window.clearTimeout(runTimer);
+    nextDelta = 1;
     const user = getState().user;
     if (user) clearTurn(user.id);
     if (recovery) recovery.pending = null;
@@ -50,6 +61,10 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
 
   function stopStream() {
     window.clearTimeout(recoveryDeadline);
+    window.clearTimeout(runTimer);
+    checkingRun = null;
+    resumeCursor = undefined;
+    nextDelta = 1;
     recovery = null;
     localTurn = null;
     generation++;
@@ -123,6 +138,105 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     }
   }
 
+  function watchRun(turn: PendingTurn, delay = RUN_CHECK_MS) {
+    window.clearTimeout(runTimer);
+    if (!disposed && activeTurn() === turn) {
+      runTimer = window.setTimeout(() => void checkRun(turn), delay);
+    }
+  }
+
+  function showTranscript(story: Awaited<ReturnType<AgentApi["getMessages"]>>, pending?: PendingTurn) {
+    let messages = story.messages;
+    if (pending) {
+      // A history read can see the commit before the run status does. Keep the
+      // pre-submit history until the saved answer can be matched by run ID.
+      messages = messages.filter(message => message.id <= (pending.lastAnswer ?? 0));
+    }
+    dispatch({
+      type: "snapshot", title: story.title,
+      messages: [
+        ...messages.map(message => ({ ...message, complete: true })),
+        ...(pending ? getState().messages.filter(message => message.id === undefined) : []),
+      ],
+    });
+  }
+
+  function restoreRequest(turn: PendingTurn) {
+    if (turn !== recovery?.pending) return;
+    if (!turn.confirmed) {
+      turn.confirmed = true;
+      const user = getState().user;
+      if (user) writeTurn(user.id, turn);
+    }
+    if (turn.request && !getState().messages.some(message => message.role === "user" && message.id === undefined)) {
+      dispatch({ type: "accepted", text: turn.request });
+    }
+  }
+
+  async function showOtherTurn(messageId: number) {
+    const { dialogId, messages } = getState();
+    if (!dialogId || messages.some(message => message.id === messageId)) return;
+    const version = generation;
+    try {
+      const story = await withSession(() => api.getMessages(dialogId));
+      if (disposed || generation !== version || activeTurn()) return;
+      const lastId = story.messages.at(-1)?.id ?? 0;
+      if (!story.messages.some(message => message.id === messageId)
+        || getState().messages.some(message => (message.id ?? 0) > lastId)) return;
+      if (recovery) {
+        recovery.revision++;
+        recovery.lastEnd = messageId;
+        recovery.loaded = true;
+      }
+      showTranscript(story);
+      void list();
+    } catch { /* A subsequent history read can recover a committed answer. */ }
+  }
+
+  async function checkRun(turn: PendingTurn) {
+    const runId = turn.runId;
+    if (!runId || checkingRun === turn || disposed || getState().submitting || activeTurn() !== turn) return;
+    window.clearTimeout(runTimer);
+    checkingRun = turn;
+    try {
+      const run = await withSession(() => api.getRun(turn.dialogId, runId));
+      if (activeTurn() !== turn) return;
+      if (run.status === "queued" || run.status === "running") {
+        turn.confirmed = true;
+        turn.expiresAt = Date.now() + PENDING_WINDOW_MS;
+        const user = getState().user;
+        if (user) writeTurn(user.id, turn);
+        restoreRequest(turn);
+        return;
+      }
+      if (run.status === "completed") {
+        const story = await withSession(() => api.getMessages(turn.dialogId));
+        if (activeTurn() !== turn || !story.messages.some(m => m.id === run.messageId)) return;
+        if (recovery) {
+          recovery.revision++;
+          recovery.lastEnd = run.messageId ?? undefined;
+          recovery.loaded = true;
+        }
+        finishTurn();
+        showTranscript(story);
+        dispatch({ type: "hydrate", pending: false });
+        dispatch({ type: "remote-run", active: false });
+        void list();
+      } else {
+        finishTurn();
+        dispatch({ type: "answer-error", text: run.status === "interrupted" ? "Генерация прервана. Отправьте запрос ещё раз." : "Не удалось получить ответ." });
+      }
+    } catch (error) {
+      if (activeTurn() === turn && errorCode(error) === "not_found" && (turn.confirmed || Date.now() >= turn.expiresAt)) {
+        finishTurn();
+        dispatch({ type: "answer-error", text: "Не удалось восстановить запрос." });
+      }
+    } finally {
+      if (checkingRun === turn) checkingRun = null;
+      if (activeTurn() === turn) watchRun(turn);
+    }
+  }
+
   function watchDeadline(current: Recovery, expiresAt: number) {
     recoveryDeadline = window.setTimeout(() => {
       if (recovery !== current || !current.pending) return;
@@ -146,7 +260,8 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     recovery = current;
     if (pending) {
       dispatch({ type: "remote-run", active: true });
-      watchDeadline(current, pending.expiresAt);
+      if (pending.runId) watchRun(pending, 0);
+      else watchDeadline(current, pending.expiresAt);
     }
     dispatch({ type: "hydrate", pending: true });
     connect(id);
@@ -167,7 +282,7 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
         if (current.lastEnd && story.messages.some(m => m.id === current.lastEnd)) break;
       } while (current.revision !== revision);
 
-      if (current.pending) {
+      if (current.pending && !current.pending.runId) {
         const last = story.messages.filter(m => m.role === "assistant").at(-1);
         if (last && last.id !== current.pending.lastAnswer) {
           finishTurn();
@@ -175,10 +290,14 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
         }
       }
       current.loaded = true;
-      dispatch({ type: "snapshot", title: story.title, messages: story.messages.map(m => ({ ...m, complete: true })) });
+      showTranscript(story, current.pending?.runId ? current.pending : undefined);
       dispatch({ type: "hydrate", pending: false });
     } catch (error) {
       if (current !== recovery) return;
+      if (current.pending?.runId && errorCode(error) !== "not_found") {
+        dispatch({ type: "hydrate", pending: false });
+        return;
+      }
       stopStream();
       dispatch({ type: "disconnected" });
       dispatch({ type: "hydrate", pending: false });
@@ -207,6 +326,8 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
         recovery.lastEnd = undefined;
         void snapshot(recovery);
       }
+      const turn = activeTurn();
+      if (turn?.runId) void checkRun(turn);
       return;
     }
     if (getState().submitting) {
@@ -214,6 +335,39 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
       return;
     }
     const data = payload && typeof payload === "object" ? payload : {};
+    const turn = activeTurn();
+    if (type === "resync") {
+      resumeCursor = undefined;
+      if (turn?.runId) void checkRun(turn);
+      return;
+    }
+    if ("run_id" in data && typeof data.run_id === "string") {
+      if (turn?.runId === data.run_id) {
+        switch (type) {
+          case "message_start":
+            restoreRequest(turn);
+            dispatch({ type: "answer-start" });
+            break;
+          case "message_delta":
+            if ("delta_index" in data && data.delta_index === nextDelta
+              && "delta" in data && typeof data.delta === "string") {
+              if (nextDelta === 1) restoreRequest(turn);
+              nextDelta++;
+              dispatch({ type: "delta", text: data.delta });
+            }
+            break;
+          case "message_end":
+          case "message_error":
+            void checkRun(turn);
+            break;
+        }
+        return;
+      }
+      if (!turn && type === "message_end" && "message_id" in data && typeof data.message_id === "number") {
+        void showOtherTurn(data.message_id);
+      }
+      if (!turn || turn.runId) return;
+    }
     if (recovery && !localTurn) {
       if (type === "message_start" || type === "message_delta") {
         if (recovery.pending) recovery.pending.expiresAt = Date.now() + PENDING_WINDOW_MS;
@@ -268,13 +422,20 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     const version = ++generation;
     if (!reconnect) dispatch({ type: "connected", id });
     connection = api.connectEvents(id, {
-      onEvent: (type, data) => { if (version === generation) receive(type, data); },
+      after: (reconnect ? resumeCursor : undefined) ?? (recovery?.pending?.runId ? "0-0" : undefined),
+      onEvent: (type, data, eventId) => {
+        if (version !== generation) return;
+        if (eventId) resumeCursor = eventId;
+        receive(type, data);
+      },
       onInvalidEvent: () => { if (version === generation) notify("некорректное событие от сервера", "error"); },
       onConnectionError: () => {
         if (version !== generation) return;
         dispatch({ type: "disconnected" });
-        // EventSource hides HTTP errors, including the 404 of an expired draft.
+        // EventSource hides the HTTP status when a dialog is no longer available.
         if (recovery && !recovery.loaded) void snapshot(recovery);
+        const turn = activeTurn();
+        if (turn?.runId) void checkRun(turn);
         void checkConnection(id);
       },
     });
@@ -347,17 +508,26 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     const id = s.dialogId;
     if (!request || !id || !s.ready || busy(s) || disposed) return false;
     const lastAnswer = s.messages.filter(m => m.role === "assistant" && m.id !== undefined).at(-1)?.id ?? null;
-    localTurn = { dialogId: id, lastAnswer, expiresAt: Date.now() + PENDING_WINDOW_MS };
-    if (s.user) writeTurn(s.user.id, localTurn);
+    const turn: PendingTurn = {
+      dialogId: id, lastAnswer, expiresAt: Date.now() + PENDING_WINDOW_MS, request,
+      runId: globalThis.crypto?.randomUUID?.(),
+    };
+    localTurn = turn;
+    nextDelta = 1;
+    if (s.user) writeTurn(s.user.id, turn);
     dispatch({ type: "submitting" });
     buffer = [];
     try {
-      await withSession(() => api.submitMessage(id, request, { readingMinutes }));
+      const runId = await withSession(() => api.submitMessage(id, request, { readingMinutes, runId: turn.runId }));
       if (disposed) return false;
+      turn.runId = runId ?? undefined;
+      if (runId) turn.confirmed = true;
+      if (s.user) writeTurn(s.user.id, turn);
       dispatch({ type: "accepted", text: request });
       const queued = buffer;
       buffer = [];
       for (const [type, data] of queued) receive(type, data);
+      if (turn.runId) watchRun(turn);
       return true;
     } catch {
       buffer = [];

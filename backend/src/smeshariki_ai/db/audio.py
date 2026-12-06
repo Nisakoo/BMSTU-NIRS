@@ -1,13 +1,14 @@
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 
 from asyncpg import PostgresError
-from sqlalchemy import Row, case, func, select, update
+from sqlalchemy import Row, case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from smeshariki_ai.db.tables import message_audio
+from smeshariki_ai.db.tables import audio_object_deletions, message_audio
 from smeshariki_ai.speech.errors import SpeechStoreUnavailableError
 from smeshariki_ai.speech.models import AudioArtifact, AudioRecord, SpeechStatus
 from smeshariki_ai.speech.store import MessageAudioStore
@@ -55,19 +56,6 @@ class PostgresMessageAudioStore(MessageAudioStore):
         for row in rows:
             result.setdefault(row.message_id, set()).add(row.voice_id)
         return {message_id: frozenset(voices) for message_id, voices in result.items()}
-
-    async def object_keys(self, message_ids: Collection[int]) -> tuple[str, ...]:
-        ids = list(message_ids)
-        if not ids:
-            return ()
-        statement = select(message_audio.c.object_key).where(
-            message_audio.c.message_id.in_(ids),
-            message_audio.c.object_key.is_not(None),
-        )
-        with _unavailable_on_failure():
-            async with self._engine.connect() as connection:
-                rows = (await connection.execute(statement)).scalars().all()
-        return tuple(row for row in rows if row is not None)
 
     async def start(
         self,
@@ -232,12 +220,14 @@ class PostgresMessageAudioStore(MessageAudioStore):
         object_key: str,
         size_bytes: int,
         etag: str,
-    ) -> None:
+    ) -> bool:
         statement = (
             update(message_audio)
             .where(
                 message_audio.c.message_id == message_id,
                 message_audio.c.voice_id == voice_id,
+                message_audio.c.audio_data.is_not(None),
+                message_audio.c.object_key.is_(None),
             )
             .values(
                 object_key=object_key,
@@ -246,6 +236,56 @@ class PostgresMessageAudioStore(MessageAudioStore):
                 audio_data=None,
                 updated_at=func.now(),
             )
+        )
+        with _unavailable_on_failure():
+            async with self._engine.begin() as connection:
+                result = await connection.execute(statement)
+        return result.rowcount != 0
+
+
+class PostgresAudioCleanupQueue:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def enqueue(self, key: str) -> None:
+        statement = (
+            pg_insert(audio_object_deletions)
+            .values(object_key=key)
+            .on_conflict_do_nothing(
+                index_elements=[audio_object_deletions.c.object_key]
+            )
+        )
+        with _unavailable_on_failure():
+            async with self._engine.begin() as connection:
+                await connection.execute(statement)
+
+    async def due(self, limit: int) -> tuple[str, ...]:
+        statement = (
+            select(audio_object_deletions.c.object_key)
+            .where(audio_object_deletions.c.retry_after <= func.now())
+            .order_by(
+                audio_object_deletions.c.retry_after,
+                audio_object_deletions.c.object_key,
+            )
+            .limit(limit)
+        )
+        with _unavailable_on_failure():
+            async with self._engine.connect() as connection:
+                return tuple((await connection.scalars(statement)).all())
+
+    async def defer(self, key: str, delay: timedelta) -> None:
+        statement = (
+            update(audio_object_deletions)
+            .where(audio_object_deletions.c.object_key == key)
+            .values(retry_after=func.now() + delay)
+        )
+        with _unavailable_on_failure():
+            async with self._engine.begin() as connection:
+                await connection.execute(statement)
+
+    async def acknowledge(self, key: str) -> None:
+        statement = delete(audio_object_deletions).where(
+            audio_object_deletions.c.object_key == key
         )
         with _unavailable_on_failure():
             async with self._engine.begin() as connection:

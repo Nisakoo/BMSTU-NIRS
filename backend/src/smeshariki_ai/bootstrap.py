@@ -8,9 +8,14 @@ from smeshariki_ai.agent import (
     ToolRegistry,
 )
 from smeshariki_ai.api import create_app
-from smeshariki_ai.application import AgentService, InMemoryDialogEventBroker
+from smeshariki_ai.application import (
+    AgentService,
+    DialogEventBroker,
+    InMemoryDialogEventBroker,
+)
 from smeshariki_ai.auth import AuthService
 from smeshariki_ai.cache import RedisAttemptLimiter, RedisTokenBlacklist, create_redis
+from smeshariki_ai.cache.dialog_streams import RedisDialogEventBroker
 from smeshariki_ai.config import Config
 from smeshariki_ai.db import (
     PostgresAdminStatsStore,
@@ -21,6 +26,7 @@ from smeshariki_ai.db import (
     PostgresUserStore,
     create_engine,
 )
+from smeshariki_ai.db.audio import PostgresAudioCleanupQueue
 from smeshariki_ai.dialogs import HistoryStore, InMemoryHistoryStore
 from smeshariki_ai.observability import configure_logging
 from smeshariki_ai.rag.lookup import KnowledgeLookup
@@ -58,6 +64,7 @@ def build_agent_service(
     lore_index: LoreIndex | None = None,
     lore_analyzer: TextAnalyzer | None = None,
     lore_dense: DenseSearcher | None = None,
+    event_broker: DialogEventBroker | None = None,
 ) -> AgentService:
     provider = LiteLLMProvider(config.llm) if llm_provider is None else llm_provider
     reader = knowledge_reader or InMemoryKnowledgeStore()
@@ -99,11 +106,12 @@ def build_agent_service(
         tool_registry=tool_registry,
         config=config.agent,
     )
-    event_broker = InMemoryDialogEventBroker()
     return AgentService(
         agent=agent,
         history_store=history_store or InMemoryHistoryStore(),
-        event_broker=event_broker,
+        event_broker=event_broker
+        if event_broker is not None
+        else InMemoryDialogEventBroker(),
     )
 
 
@@ -121,16 +129,22 @@ def create_application(
     admin_stats = None
     admin_reports = None
     audio_store = None
+    audio_cleanup_queue = None
     knowledge_reader: KnowledgeReader | None = None
     lore_index: LoreIndex | None = None
     lore_analyzer: TextAnalyzer | None = None
     lore_dense: DenseSearcher | None = None
+    event_broker = None
     if auth_service is None:
         # Both clients are lazy: no connection is opened until the first request.
         engine = create_engine(config.database)
         redis = create_redis(config.redis)
+        event_broker = RedisDialogEventBroker(
+            redis, socket_timeout_seconds=config.redis.timeout_seconds
+        )
         history_store: HistoryStore = PostgresHistoryStore(engine)
         audio_store = PostgresMessageAudioStore(engine)
+        audio_cleanup_queue = PostgresAudioCleanupQueue(engine)
         knowledge_reader = PostgresKnowledgeStore(engine)
         lore_index = PostgresBm25Index(engine)
         lore_analyzer = MorphAnalyzer()
@@ -167,6 +181,7 @@ def create_application(
             encoder=speech_encoder or FfmpegAudioEncoder(),
             config=config.speech,
             object_prefix=config.ceph.prefix,
+            cleanup_queue=audio_cleanup_queue,
         )
     agent_service = build_agent_service(
         config,
@@ -176,6 +191,7 @@ def create_application(
         lore_index=lore_index,
         lore_analyzer=lore_analyzer,
         lore_dense=lore_dense,
+        event_broker=event_broker,
     )
     return create_app(
         agent_service,

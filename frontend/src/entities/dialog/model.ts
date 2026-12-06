@@ -19,4 +19,12 @@ export interface ReportNewsItem {
   dialogTitle: string | null;
 }
 
-export type DialogEventType = 'ready' | 'message_start' | 'message_delta' | 'message_end' | 'message_error';
+export type DialogEventType = 'ready' | 'message_start' | 'message_delta' | 'message_end' | 'message_error' | 'resync';
+
+export type DialogRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'interrupted';
+
+export interface DialogRun {
+  runId: string;
+  status: DialogRunStatus;
+  messageId: number | null;
+}

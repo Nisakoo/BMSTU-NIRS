@@ -11,11 +11,13 @@ from smeshariki_ai.dialogs.models import (
     MIN_SCORE,
     REPORT_COMMENT_MAX_LENGTH,
     REPORT_NEWS_LIMIT,
+    DialogRun,
     DialogSummary,
     DialogTranscript,
     ReportNews,
     ReportReason,
     ReportState,
+    RunStatus,
     StoredMessage,
     dialog_title,
 )
@@ -23,6 +25,7 @@ from smeshariki_ai.dialogs.models import (
 __all__ = [
     "DialogError",
     "DialogNotFoundError",
+    "DialogRun",
     "DialogStoreUnavailableError",
     "DialogSummary",
     "DialogTranscript",
@@ -37,6 +40,7 @@ __all__ = [
     "ReportNews",
     "ReportReason",
     "ReportState",
+    "RunStatus",
     "StoredMessage",
     "dialog_title",
 ]

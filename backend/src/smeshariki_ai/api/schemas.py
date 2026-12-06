@@ -22,6 +22,7 @@ from smeshariki_ai.dialogs import (
     REPORT_NEWS_LIMIT,
     ReportReason,
     ReportState,
+    RunStatus,
 )
 
 RequestText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -44,6 +45,12 @@ class SubmitMessageRequest(ApiModel):
     request: RequestText
     # Optional, but an explicit null is rejected like any unsupported value.
     reading_minutes: ReadingMinutes = None  # type: ignore[assignment]
+
+
+class DialogRunResponse(ApiModel):
+    run_id: UUID
+    status: RunStatus
+    message_id: int | None
 
 
 class DialogSummaryResponse(ApiModel):

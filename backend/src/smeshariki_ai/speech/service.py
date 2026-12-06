@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from smeshariki_ai.dialogs import HistoryStore, StoredMessage
 from smeshariki_ai.observability import log_event, utc_now
+from smeshariki_ai.speech.cleanup import AudioCleanupQueue, AudioObjectCleanup
 from smeshariki_ai.speech.config import SILERO_VOICES, SpeechConfig
 from smeshariki_ai.speech.encoder import (
     AudioEncoder,
@@ -47,6 +48,7 @@ class NarratorSpeechService:
         config: SpeechConfig,
         *,
         object_prefix: str = "smeshariki-audio",
+        cleanup_queue: AudioCleanupQueue | None = None,
     ) -> None:
         self._history_store = history_store
         self._audio_store = audio_store
@@ -55,6 +57,12 @@ class NarratorSpeechService:
         self._encoder = encoder
         self._config = config
         self._object_prefix = object_prefix.strip("/")
+        self._cleanup = (
+            AudioObjectCleanup(object_store, cleanup_queue)
+            if cleanup_queue is not None
+            else None
+        )
+        self._cleanup_task: asyncio.Task[None] | None = None
         self._semaphore = asyncio.Semaphore(config.max_concurrency)
         self._message_locks: dict[tuple[int, str], asyncio.Lock] = {}
         self._tasks: dict[tuple[int, str], asyncio.Task[None]] = {}
@@ -79,6 +87,10 @@ class NarratorSpeechService:
                 error_type="SpeechObjectStoreError",
             )
         await self._backfill_legacy()
+        if self._cleanup is not None and self._cleanup_task is None:
+            self._cleanup_task = asyncio.create_task(
+                self._cleanup.run(), name="speech-object-cleanup"
+            )
         try:
             count = await self._audio_store.reset_pending()
         except SpeechStoreUnavailableError:
@@ -99,29 +111,13 @@ class NarratorSpeechService:
                 outcome="interrupted",
             )
 
-    async def delete_dialog_audio(self, user_id: UUID, dialog_id: UUID) -> None:
-        try:
-            transcript = await self._history_store.transcript(user_id, dialog_id)
-            ids = [
-                item.id
-                for item in transcript.messages
-                if item.role.value == "assistant"
-            ]
-            keys = await self._audio_store.object_keys(ids)
-            for key in keys:
-                await self._object_store.delete(key)
-        except (SpeechStoreUnavailableError, SpeechObjectStoreError):
-            log_event(
-                logger,
-                logging.WARNING,
-                "speech.objects.delete_failed",
-                outcome="failed",
-            )
-
     async def shutdown(self) -> None:
         async with self._state_lock:
             self._closed = True
             tasks = tuple(self._tasks.values())
+            if self._cleanup_task is not None:
+                tasks = (*tasks, self._cleanup_task)
+                self._cleanup_task = None
             for task in tasks:
                 task.cancel()
         if tasks:
@@ -260,21 +256,6 @@ class NarratorSpeechService:
                     size_bytes=info.size,
                     etag=info.etag,
                 )
-                if completed is None:
-                    await self._object_store.delete(new_object_key)
-                    return
-                if previous_object_key and previous_object_key != new_object_key:
-                    await self._object_store.delete(previous_object_key)
-            log_event(
-                logger,
-                logging.INFO,
-                "speech.synthesis.completed",
-                message_id=message_id,
-                char_count=len(message.content),
-                started_at=started_at,
-                duration_ms=round((time.monotonic() - started) * 1000, 3),
-                outcome="completed",
-            )
         except asyncio.CancelledError:
             log_event(
                 logger,
@@ -288,7 +269,6 @@ class NarratorSpeechService:
             )
             raise
         except Exception as error:
-            await self._object_store.delete(new_object_key)
             try:
                 await self._audio_store.fail(
                     message_id,
@@ -310,6 +290,48 @@ class NarratorSpeechService:
                 outcome="failed",
                 error_type=type(error).__name__,
             )
+            # A storage error during commit may leave the new key published.
+            if not isinstance(error, SpeechStoreUnavailableError):
+                await self._delete_object(new_object_key)
+            return
+
+        if completed is None:
+            await self._delete_object(new_object_key)
+            return
+        if previous_object_key and previous_object_key != new_object_key:
+            await self._delete_object(previous_object_key)
+        log_event(
+            logger,
+            logging.INFO,
+            "speech.synthesis.completed",
+            message_id=message_id,
+            char_count=len(message.content),
+            started_at=started_at,
+            duration_ms=round((time.monotonic() - started) * 1000, 3),
+            outcome="completed",
+        )
+
+    async def _delete_object(self, key: str) -> None:
+        if self._cleanup is not None:
+            try:
+                await self._cleanup.enqueue(key)
+                return
+            except SpeechStoreUnavailableError:
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "speech.objects.cleanup_queue_failed",
+                    outcome="failed",
+                )
+        try:
+            await self._object_store.delete(key)
+        except SpeechObjectStoreError:
+            log_event(
+                logger,
+                logging.WARNING,
+                "speech.objects.delete_failed",
+                outcome="failed",
+            )
 
     async def _backfill_legacy(self) -> None:
         try:
@@ -317,7 +339,9 @@ class NarratorSpeechService:
         except SpeechStoreUnavailableError:
             return
         for record in legacy:
-            key = self._object_key(0, record.message_id, record.voice_id, "legacy")
+            key = self._object_key(
+                0, record.message_id, record.voice_id, f"legacy-{uuid4()}"
+            )
             try:
                 data = record.audio_data
                 if data is None:
@@ -327,14 +351,16 @@ class NarratorSpeechService:
                     data,
                     content_type=record.mime_type or "audio/mpeg",
                 )
-                await self._audio_store.clear_legacy_audio(
+                saved = await self._audio_store.clear_legacy_audio(
                     record.message_id,
                     record.voice_id,
                     object_key=key,
                     size_bytes=info.size,
                     etag=info.etag,
                 )
-            except (SpeechObjectStoreError, SpeechStoreUnavailableError):
+                if not saved:
+                    await self._delete_object(key)
+            except (SpeechObjectStoreError, SpeechStoreUnavailableError) as error:
                 log_event(
                     logger,
                     logging.WARNING,
@@ -342,6 +368,8 @@ class NarratorSpeechService:
                     message_id=record.message_id,
                     outcome="failed",
                 )
+                if isinstance(error, SpeechObjectStoreError):
+                    await self._delete_object(key)
 
     def _voice(self, voice_id: str | None) -> str:
         voice = self._config.voice if voice_id is None else voice_id

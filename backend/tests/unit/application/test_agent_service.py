@@ -103,7 +103,9 @@ class RecordingBroker(DialogEventBroker):
         self.shutdown_called = False
         self.shutdown_after_cancellation: bool | None = None
 
-    async def subscribe(self, dialog_id: UUID) -> DialogSubscription:
+    async def subscribe(
+        self, dialog_id: UUID, *, last_event_id: str | None = None
+    ) -> DialogSubscription:
         self.subscribed.append(dialog_id)
         return RecordingSubscription(dialog_id)
 
@@ -173,7 +175,7 @@ async def test_subscription_and_events_are_delegated_to_broker() -> None:
     dialog_id = await service.start_dialog(OWNER)
 
     subscription = await service.subscribe(OWNER, dialog_id)
-    await service.submit(OWNER, dialog_id, UserRequest(content="question"))
+    run_id = await service.submit(OWNER, dialog_id, UserRequest(content="question"))
     await asyncio.wait_for(control.started.wait(), timeout=0.1)
     control.release.set()
     await wait_for_history_size(store, dialog_id, 2)
@@ -183,12 +185,20 @@ async def test_subscription_and_events_are_delegated_to_broker() -> None:
     assert broker.subscribed == [dialog_id]
     assert broker.unsubscribed == [subscription]
     assert broker.published == [
-        (dialog_id, DialogEvent(type=DialogEventType.MESSAGE_START)),
+        (dialog_id, DialogEvent(type=DialogEventType.MESSAGE_START, run_id=run_id)),
         (
             dialog_id,
-            DialogEvent(type=DialogEventType.MESSAGE_DELTA, delta="answer"),
+            DialogEvent(
+                type=DialogEventType.MESSAGE_DELTA,
+                run_id=run_id,
+                delta_index=1,
+                delta="answer",
+            ),
         ),
-        (dialog_id, DialogEvent(type=DialogEventType.MESSAGE_END, message_id=2)),
+        (
+            dialog_id,
+            DialogEvent(type=DialogEventType.MESSAGE_END, run_id=run_id, message_id=2),
+        ),
     ]
     assert broker.shutdown_called
 
@@ -248,17 +258,19 @@ async def test_subscription_receives_ordered_events_after_history_is_persisted()
     dialog_id = await service.start_dialog(OWNER)
     subscription = await service.subscribe(OWNER, dialog_id)
 
-    await service.submit(OWNER, dialog_id, UserRequest(content="question"))
+    run_id = await service.submit(OWNER, dialog_id, UserRequest(content="question"))
     assert await subscription.receive() == DialogEvent(
-        type=DialogEventType.MESSAGE_START
+        type=DialogEventType.MESSAGE_START, run_id=run_id
     )
     control.release.set()
     assert await subscription.receive() == DialogEvent(
         type=DialogEventType.MESSAGE_DELTA,
+        run_id=run_id,
+        delta_index=1,
         delta="answer",
     )
     assert await subscription.receive() == DialogEvent(
-        type=DialogEventType.MESSAGE_END, message_id=2
+        type=DialogEventType.MESSAGE_END, run_id=run_id, message_id=2
     )
     assert len(await store.get(OWNER, dialog_id)) == 2
 
@@ -276,13 +288,18 @@ async def test_events_are_broadcast_to_all_active_subscribers() -> None:
     first = await service.subscribe(OWNER, dialog_id)
     second = await service.subscribe(OWNER, dialog_id)
 
-    await service.submit(OWNER, dialog_id, UserRequest(content="question"))
+    run_id = await service.submit(OWNER, dialog_id, UserRequest(content="question"))
     control.release.set()
 
     expected = [
-        DialogEvent(type=DialogEventType.MESSAGE_START),
-        DialogEvent(type=DialogEventType.MESSAGE_DELTA, delta="answer"),
-        DialogEvent(type=DialogEventType.MESSAGE_END, message_id=2),
+        DialogEvent(type=DialogEventType.MESSAGE_START, run_id=run_id),
+        DialogEvent(
+            type=DialogEventType.MESSAGE_DELTA,
+            run_id=run_id,
+            delta_index=1,
+            delta="answer",
+        ),
+        DialogEvent(type=DialogEventType.MESSAGE_END, run_id=run_id, message_id=2),
     ]
     assert [await first.receive() for _ in expected] == expected
     assert [await second.receive() for _ in expected] == expected
@@ -317,17 +334,22 @@ async def test_failure_after_delta_emits_safe_error_and_keeps_history_empty() ->
     dialog_id = await service.start_dialog(OWNER)
     subscription = await service.subscribe(OWNER, dialog_id)
 
-    await service.submit(OWNER, dialog_id, UserRequest(content="private request"))
+    run_id = await service.submit(
+        OWNER, dialog_id, UserRequest(content="private request")
+    )
 
     assert await subscription.receive() == DialogEvent(
-        type=DialogEventType.MESSAGE_START
+        type=DialogEventType.MESSAGE_START, run_id=run_id
     )
     assert await subscription.receive() == DialogEvent(
         type=DialogEventType.MESSAGE_DELTA,
+        run_id=run_id,
+        delta_index=1,
         delta="private partial response",
     )
     assert await subscription.receive() == DialogEvent(
         type=DialogEventType.MESSAGE_ERROR,
+        run_id=run_id,
         code="agent_error",
         message="Agent request failed.",
     )
@@ -630,7 +652,13 @@ async def test_store_failure_is_propagated(operation: str) -> None:
 
 
 class FailingAppendStore(InMemoryHistoryStore):
-    async def append(self, dialog_id: UUID, messages: Sequence[Message]) -> None:
+    async def append(
+        self,
+        dialog_id: UUID,
+        messages: Sequence[Message],
+        *,
+        run_id: UUID | None = None,
+    ) -> tuple[int, ...]:
         raise DialogStoreUnavailableError
 
 

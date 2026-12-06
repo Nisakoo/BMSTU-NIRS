@@ -17,6 +17,24 @@ class DialogSummary:
     updated_at: datetime
 
 
+class RunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    INTERRUPTED = "interrupted"
+
+
+ACTIVE_RUN_STATUSES = (RunStatus.QUEUED, RunStatus.RUNNING)
+
+
+@dataclass(frozen=True, slots=True)
+class DialogRun:
+    run_id: UUID
+    status: RunStatus
+    message_id: int | None = None
+
+
 MIN_SCORE = 1
 MAX_SCORE = 5
 

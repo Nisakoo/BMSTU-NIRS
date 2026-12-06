@@ -3,7 +3,11 @@ import logging
 from abc import ABC, abstractmethod
 from uuid import UUID
 
-from smeshariki_ai.application.events import DialogEvent, DialogSubscription
+from smeshariki_ai.application.events import (
+    DialogEvent,
+    DialogEventType,
+    DialogSubscription,
+)
 from smeshariki_ai.observability import log_event
 
 _CLOSED = object()
@@ -12,7 +16,9 @@ logger = logging.getLogger(__name__)
 
 class DialogEventBroker(ABC):
     @abstractmethod
-    async def subscribe(self, dialog_id: UUID) -> DialogSubscription:
+    async def subscribe(
+        self, dialog_id: UUID, *, last_event_id: str | None = None
+    ) -> DialogSubscription:
         """Open a subscription for future events of one dialog."""
 
     @abstractmethod
@@ -84,11 +90,15 @@ class InMemoryDialogEventBroker(DialogEventBroker):
         self._lock = asyncio.Lock()
         self._closed = False
 
-    async def subscribe(self, dialog_id: UUID) -> DialogSubscription:
+    async def subscribe(
+        self, dialog_id: UUID, *, last_event_id: str | None = None
+    ) -> DialogSubscription:
         async with self._lock:
             if self._closed:
                 raise RuntimeError("Dialog event broker is closed.")
             subscription = _InMemoryDialogSubscription(dialog_id, self._queue_size)
+            if last_event_id is not None:
+                subscription.offer(DialogEvent(type=DialogEventType.RESYNC))
             self._subscribers.setdefault(dialog_id, set()).add(subscription)
             return subscription
 

@@ -27,15 +27,6 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 message_id: frozenset(voices) for message_id, voices in result.items()
             }
 
-    async def object_keys(self, message_ids: Collection[int]) -> tuple[str, ...]:
-        async with self._lock:
-            ids = set(message_ids)
-            return tuple(
-                record.object_key
-                for record in self._records.values()
-                if record.message_id in ids and record.object_key is not None
-            )
-
     async def start(
         self,
         message_id: int,
@@ -176,11 +167,15 @@ class InMemoryMessageAudioStore(MessageAudioStore):
         object_key: str,
         size_bytes: int,
         etag: str,
-    ) -> None:
+    ) -> bool:
         async with self._lock:
             record = self._records.get((message_id, voice_id))
-            if record is None:
-                return
+            if (
+                record is None
+                or record.audio_data is None
+                or record.object_key is not None
+            ):
+                return False
             self._records[(message_id, voice_id)] = AudioRecord(
                 message_id=message_id,
                 voice_id=voice_id,
@@ -194,6 +189,7 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 duration_ms=record.duration_ms,
                 error_code=record.error_code,
             )
+            return True
 
     @staticmethod
     def _matches_pending(

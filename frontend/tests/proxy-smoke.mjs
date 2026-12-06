@@ -10,10 +10,11 @@ const backend = createHttpServer((request, response) => {
     response.writeHead(201, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ dialog_id: "fake-dialog" }));
   } else if (request.url === "/api/v1/dialogs/fake-dialog/events") {
+    assert.equal(request.headers["last-event-id"], "1-0");
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     response.write("event: ready\ndata: {}\n\n");
-    response.write('event: message_delta\ndata: {"delta":"Привет"}\n\n');
-    response.end('event: message_delta\ndata: {"delta":", Крош!"}\n\n');
+    response.write('id: 2-0\nevent: message_delta\ndata: {"delta":"Привет"}\n\n');
+    response.end('id: 3-0\nevent: message_delta\ndata: {"delta":", Крош!"}\n\n');
   } else {
     response.writeHead(404);
     response.end();
@@ -50,11 +51,12 @@ try {
   assert.equal(dialog.status, 201);
   assert.deepEqual(await dialog.json(), { dialog_id: "fake-dialog" });
 
-  const events = await fetch(`${base}/api/v1/dialogs/fake-dialog/events`);
+  const events = await fetch(`${base}/api/v1/dialogs/fake-dialog/events`, { headers: { "Last-Event-ID": "1-0" } });
   assert.equal(events.status, 200);
   assert.match(events.headers.get("content-type"), /text\/event-stream/);
   const stream = await events.text();
   assert.match(stream, /event: ready/);
+  assert.match(stream, /id: 3-0\nevent: message_delta/);
   assert.equal((stream.match(/event: message_delta/g) || []).length, 2);
 
   console.log("Vite page, POST proxy, and SSE proxy: passed");

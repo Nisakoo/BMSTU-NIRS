@@ -20,6 +20,8 @@ cite relevant code, documentation, and SDD artifacts.
 - [001 — Modular backend and in-process RAG tools](001-modular-backend.md) (MADR)
 - [002 — Configuration at the composition root](002-configuration-composition-root.md) (Y-statement)
 - [003 — Optional backend image dependencies](003-optional-backend-dependencies.md) (Y-statement)
+- [004 — Transactional cleanup of audio objects](004-transactional-audio-cleanup.md) (Y-statement)
+- [005 — Recoverable delivery of dialog replies](005-redis-dialog-delivery.md) (MADR)
 
 ## MADR template
 

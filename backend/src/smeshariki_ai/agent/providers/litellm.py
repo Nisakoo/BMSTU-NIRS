@@ -101,7 +101,10 @@ class LiteLLMProvider(LLMProvider):
                         raise TypeError("A stream chunk must contain one choice.")
 
                     saw_choice = True
-                    delta = choices[0].delta
+                    choice = choices[0]
+                    if getattr(choice, "finish_reason", None) == "length":
+                        raise TypeError("The LLM response exceeded its token budget.")
+                    delta = choice.delta
                     content = delta.content
                     external_tool_calls = delta.tool_calls or ()
                     reasoning = getattr(delta, "reasoning_content", None)
@@ -163,7 +166,12 @@ class LiteLLMProvider(LLMProvider):
                         reasoning_content="".join(reasoning_parts) or None,
                     )
                 else:
-                    result = LLMResponse(content="".join(content_parts))
+                    answer = "".join(content_parts)
+                    if not answer.strip():
+                        raise TypeError(
+                            "The LLM response did not contain visible text."
+                        )
+                    result = LLMResponse(content=answer)
             except asyncio.CancelledError:
                 log_event(
                     logger,

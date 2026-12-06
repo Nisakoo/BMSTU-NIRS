@@ -11,6 +11,7 @@ from smeshariki_ai.dialogs import (
 )
 from smeshariki_ai.speech.config import SpeechConfig
 from smeshariki_ai.speech.errors import (
+    SpeechObjectStoreError,
     SpeechSynthesisError,
     SpeechTextTooLongError,
     SpeechVoiceError,
@@ -131,6 +132,52 @@ async def test_failed_regeneration_keeps_the_old_audio() -> None:
     assert current.record.status is SpeechStatus.READY
     assert current.record.object_key == old.record.object_key
     assert current.data == b"fake-mp3"
+
+
+@pytest.mark.asyncio
+async def test_old_object_cleanup_failure_keeps_regenerated_audio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _, objects, dialog_id, answer_id, _ = await make_service()
+    await service.request(OWNER, dialog_id, answer_id)
+    await wait_for_task(service, answer_id)
+    old_key = next(iter(objects.objects))
+    delete = objects.delete
+
+    async def delete_object(key: str) -> None:
+        if key == old_key:
+            raise SpeechObjectStoreError
+        await delete(key)
+
+    monkeypatch.setattr(objects, "delete", delete_object)
+    await service.request(OWNER, dialog_id, answer_id)
+    await wait_for_task(service, answer_id)
+
+    current = await service.get(OWNER, dialog_id, answer_id)
+    assert current is not None
+    assert current.record.status is SpeechStatus.READY
+    assert current.record.object_key != old_key
+    assert current.data == b"fake-mp3"
+
+
+@pytest.mark.asyncio
+async def test_upload_and_cleanup_failure_leaves_a_failed_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, audio, objects, dialog_id, answer_id, _ = await make_service()
+
+    async def unavailable(*args: object, **kwargs: object) -> None:
+        raise SpeechObjectStoreError
+
+    monkeypatch.setattr(objects, "put", unavailable)
+    monkeypatch.setattr(objects, "delete", unavailable)
+    await service.request(OWNER, dialog_id, answer_id)
+    await wait_for_task(service, answer_id)
+
+    record = await audio.get(answer_id, "baya")
+    assert record is not None
+    assert record.status is SpeechStatus.FAILED
+    assert record.error_code == "synthesis_failed"
 
 
 @pytest.mark.asyncio

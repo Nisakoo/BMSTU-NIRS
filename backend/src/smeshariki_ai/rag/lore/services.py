@@ -130,7 +130,9 @@ class SearchLore:
         if dense is None:
             return hits
         try:
-            dense_hits = await dense.search(query.text, query.top_k * 4)
+            dense_hits = await dense.search(
+                query.text, query.top_k * 4, tags=query.tags
+            )
         except Exception as error:  # noqa: BLE001 - dense side is optional
             log_event(
                 logger,
@@ -144,7 +146,7 @@ class SearchLore:
             return hits
         if not dense_hits:
             return hits
-        return fuse_hits(hits, dense_hits, weight=self._hybrid_weight)
+        return fuse_hits(hits, dense_hits, weight=self._hybrid_weight)[: query.top_k]
 
 
 class LoadLore:

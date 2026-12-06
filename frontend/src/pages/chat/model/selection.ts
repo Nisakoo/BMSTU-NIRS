@@ -21,20 +21,24 @@ export function rememberDialog(userId: string, id: string | null) {
   } catch { /* The current page can still use the dialog in memory. */ }
 }
 
-// There is no task-status endpoint. This deadline bounds a wait if the terminal
-// SSE event was lost and the backend never committed an answer (e.g. an error).
+// Bound recovery when the POST has not been acknowledged or the server uses
+// the legacy SSE contract. An acknowledged run can be looked up by its ID.
 export const PENDING_WINDOW_MS = 120_000;
 
 export interface PendingTurn {
   dialogId: string;
   lastAnswer: number | null;
   expiresAt: number;
+  runId?: string;
+  confirmed?: boolean;
+  request?: string;
 }
 
 export function writeTurn(userId: string, turn: PendingTurn) {
   if (!uuid.test(turn.dialogId)) return;
   try {
-    sessionStorage.setItem(`smeshariki.turn.${userId}`, JSON.stringify(turn));
+    const entry = { ...turn, request: turn.runId ? turn.request : undefined };
+    sessionStorage.setItem(`smeshariki.turn.${userId}`, JSON.stringify(entry));
   } catch { /* The live page still tracks its own request. */ }
 }
 
@@ -52,9 +56,17 @@ export function pendingTurn(userId: string, id: string): PendingTurn | null {
     const now = Date.now();
     if (value && typeof value === 'object' && 'dialogId' in value && value.dialogId === id
       && 'lastAnswer' in value && (value.lastAnswer === null || (typeof value.lastAnswer === 'number' && Number.isSafeInteger(value.lastAnswer)))
-      && 'expiresAt' in value && typeof value.expiresAt === 'number'
-      && value.expiresAt > now && value.expiresAt <= now + PENDING_WINDOW_MS) {
-      return { dialogId: id, lastAnswer: value.lastAnswer, expiresAt: value.expiresAt };
+      && (!('runId' in value) || (typeof value.runId === 'string' && uuid.test(value.runId)))
+      && (!('confirmed' in value) || typeof value.confirmed === 'boolean')
+      && 'expiresAt' in value && typeof value.expiresAt === 'number' && Number.isFinite(value.expiresAt)
+      && ((('confirmed' in value && value.confirmed === true) && 'runId' in value)
+        || (value.expiresAt > now && value.expiresAt <= now + PENDING_WINDOW_MS))) {
+      return {
+        dialogId: id, lastAnswer: value.lastAnswer, expiresAt: value.expiresAt,
+        runId: 'runId' in value && typeof value.runId === 'string' ? value.runId : undefined,
+        confirmed: 'confirmed' in value && value.confirmed === true,
+        request: 'request' in value && typeof value.request === 'string' ? value.request : undefined,
+      };
     }
   } catch { /* Ignore damaged entries and blocked storage. */ }
   clearTurn(userId);

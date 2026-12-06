@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from smeshariki_ai.agent import Message, MessageRole
 from smeshariki_ai.db.tables import (
+    dialog_runs,
     dialogs,
     message_feedback,
     message_reports,
@@ -29,6 +30,7 @@ from smeshariki_ai.db.tables import (
 )
 from smeshariki_ai.dialogs import (
     DialogNotFoundError,
+    DialogRun,
     DialogStoreUnavailableError,
     DialogSummary,
     DialogTranscript,
@@ -38,9 +40,11 @@ from smeshariki_ai.dialogs import (
     ReportNews,
     ReportReason,
     ReportState,
+    RunStatus,
     StoredMessage,
     dialog_title,
 )
+from smeshariki_ai.dialogs.models import ACTIVE_RUN_STATUSES
 
 
 @contextmanager
@@ -119,7 +123,13 @@ class PostgresHistoryStore(HistoryStore):
         self,
         dialog_id: UUID,
         messages_to_add: Sequence[Message],
+        *,
+        run_id: UUID | None = None,
     ) -> tuple[int, ...]:
+        if run_id is not None and (
+            not messages_to_add or messages_to_add[-1].role is not MessageRole.ASSISTANT
+        ):
+            raise ValueError("A completed run requires an assistant answer.")
         title = next(
             (
                 dialog_title(item.content)
@@ -168,7 +178,82 @@ class PostgresHistoryStore(HistoryStore):
                         title=func.coalesce(dialogs.c.title, title),
                     )
                 )
+                if run_id is not None:
+                    completed = await connection.execute(
+                        update(dialog_runs)
+                        .where(
+                            dialog_runs.c.dialog_id == dialog_id,
+                            dialog_runs.c.run_id == run_id,
+                            dialog_runs.c.status == RunStatus.RUNNING,
+                        )
+                        .values(status=RunStatus.COMPLETED, message_id=ids[-1])
+                    )
+                    if completed.rowcount == 0:
+                        raise DialogNotFoundError(dialog_id)
         return ids
+
+    async def create_run(self, owner_id: UUID, dialog_id: UUID, run_id: UUID) -> bool:
+        with _unavailable_on_failure():
+            async with self._engine.begin() as connection:
+                owner_dialog = await connection.scalar(
+                    select(dialogs.c.id)
+                    .where(dialogs.c.id == dialog_id, dialogs.c.user_id == owner_id)
+                    .with_for_update(read=True, key_share=True)
+                )
+                if owner_dialog is None:
+                    raise DialogNotFoundError(dialog_id)
+                inserted = await connection.execute(
+                    pg_insert(dialog_runs)
+                    .values(dialog_id=dialog_id, run_id=run_id, status=RunStatus.QUEUED)
+                    .on_conflict_do_nothing(
+                        index_elements=[dialog_runs.c.dialog_id, dialog_runs.c.run_id]
+                    )
+                )
+        return inserted.rowcount != 0
+
+    async def get_run(self, owner_id: UUID, dialog_id: UUID, run_id: UUID) -> DialogRun:
+        statement = (
+            select(dialog_runs.c.status, dialog_runs.c.message_id)
+            .join(dialogs, dialogs.c.id == dialog_runs.c.dialog_id)
+            .where(
+                dialogs.c.user_id == owner_id,
+                dialogs.c.id == dialog_id,
+                dialog_runs.c.run_id == run_id,
+            )
+        )
+        with _unavailable_on_failure():
+            async with self._engine.connect() as connection:
+                row = (await connection.execute(statement)).first()
+        if row is None:
+            raise DialogNotFoundError(dialog_id)
+        return DialogRun(run_id, RunStatus(row.status), row.message_id)
+
+    async def update_run(
+        self, dialog_id: UUID, run_id: UUID, status: RunStatus
+    ) -> bool:
+        statement = (
+            update(dialog_runs)
+            .where(
+                dialog_runs.c.dialog_id == dialog_id,
+                dialog_runs.c.run_id == run_id,
+                dialog_runs.c.status.in_(ACTIVE_RUN_STATUSES),
+            )
+            .values(status=status)
+        )
+        with _unavailable_on_failure():
+            async with self._engine.begin() as connection:
+                result = await connection.execute(statement)
+        return result.rowcount != 0
+
+    async def interrupt_runs(self) -> None:
+        statement = (
+            update(dialog_runs)
+            .where(dialog_runs.c.status.in_(ACTIVE_RUN_STATUSES))
+            .values(status=RunStatus.INTERRUPTED)
+        )
+        with _unavailable_on_failure():
+            async with self._engine.begin() as connection:
+                await connection.execute(statement)
 
     async def list_dialogs(
         self, owner_id: UUID, *, limit: int

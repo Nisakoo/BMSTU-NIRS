@@ -1,4 +1,4 @@
-import type { DialogSummary, DialogMessage, DialogEventType, ReportNewsItem } from "./model";
+import type { DialogSummary, DialogMessage, DialogEventType, DialogRun, DialogRunStatus, ReportNewsItem } from "./model";
 
 const EVENT_SOURCE_CLOSED = 2;
 
@@ -8,7 +8,13 @@ const EVENT_TYPES: DialogEventType[] = [
   "message_delta",
   "message_end",
   "message_error",
+  "resync",
 ];
+
+function isRunStatus(value: unknown): value is DialogRunStatus {
+  return value === "queued" || value === "running" || value === "completed"
+    || value === "failed" || value === "interrupted";
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -93,7 +99,10 @@ export class AgentApi {
     return body.dialog_id;
   }
 
-  async submitMessage(dialogId: string, request: string, { readingMinutes = null }: { readingMinutes?: number | null } = {}) {
+  async submitMessage(dialogId: string, request: string, { readingMinutes = null, runId }: {
+    readingMinutes?: number | null;
+    runId?: string;
+  } = {}): Promise<string | null> {
     const body = readingMinutes === null
       ? { request }
       : { request, reading_minutes: readingMinutes };
@@ -103,7 +112,7 @@ export class AgentApi {
         `/api/v1/dialogs/${encodeURIComponent(dialogId)}/messages`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(runId ? { "X-Run-ID": runId } : {}) },
           body: JSON.stringify(body),
         },
       );
@@ -116,6 +125,22 @@ export class AgentApi {
     if (response.status !== 202) {
       throw new AgentApiError("submit_failed");
     }
+    return response.headers?.get("X-Run-ID") ?? null;
+  }
+
+  async getRun(dialogId: string, runId: string): Promise<DialogRun> {
+    const body = await this.#readJson(
+      `/api/v1/dialogs/${encodeURIComponent(dialogId)}/runs/${encodeURIComponent(runId)}`,
+      { notFound: true },
+    );
+    if (!isObject(body) || body.run_id !== runId || !isRunStatus(body.status)) {
+      throw new AgentApiError("invalid_response");
+    }
+    const messageId = body.message_id;
+    if ((messageId !== null && !isInteger(messageId)) || (body.status === "completed") !== (messageId !== null)) {
+      throw new AgentApiError("invalid_response");
+    }
+    return { runId, status: body.status, messageId };
   }
 
   async listDialogs(): Promise<DialogSummary[]> {
@@ -346,15 +371,15 @@ export class AgentApi {
 
   connectEvents(
     dialogId: string,
-    { onEvent, onInvalidEvent, onConnectionError }: {
-      onEvent?: (type: DialogEventType, data: unknown) => void;
+    { after, onEvent, onInvalidEvent, onConnectionError }: {
+      after?: string;
+      onEvent?: (type: DialogEventType, data: unknown, eventId?: string) => void;
       onInvalidEvent?: (type: DialogEventType) => void;
       onConnectionError?: () => void;
     } = {},
   ) {
-    const source = new this.EventSourceImpl(
-      `/api/v1/dialogs/${encodeURIComponent(dialogId)}/events`,
-    );
+    const url = `/api/v1/dialogs/${encodeURIComponent(dialogId)}/events`;
+    const source = new this.EventSourceImpl(after ? `${url}?after=${encodeURIComponent(after)}` : url);
 
     for (const type of EVENT_TYPES) {
       source.addEventListener(type, (event: MessageEvent<string>) => {
@@ -365,7 +390,7 @@ export class AgentApi {
           onInvalidEvent?.(type);
           return;
         }
-        onEvent?.(type, data);
+        onEvent?.(type, data, event.lastEventId || undefined);
       });
     }
     source.onerror = () => onConnectionError?.();
