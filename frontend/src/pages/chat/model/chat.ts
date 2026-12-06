@@ -1,4 +1,4 @@
-import type { AgentApi, DialogEventType } from "../../../entities/dialog";
+import { readStoryRef, type AgentApi, type DialogEventType, type StoryRef, type StoryVersion } from "../../../entities/dialog";
 import { type AuthApi, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
 import { createStore } from "../../../shared/lib/store";
 import type { MessageActions } from "../../../widgets/chat-transcript";
@@ -11,10 +11,12 @@ const RUN_CHECK_MS = 3000;
 export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string) => void) {
   const store = createStore({ ...initialState, voice: readVoice() }, reduceChat);
   const { dispatch, getState } = store;
+  const storyRequests = new Map<string, Promise<StoryVersion>>();
   let disposed = false;
   let connection: ReturnType<AgentApi["connectEvents"]> | null = null;
   let generation = 0;
   let historyRequest = 0;
+  let libraryRequest = 0;
   let reopened = false;
   let checking: ReturnType<AgentApi["connectEvents"]> | null = null;
   let retryTimer: number | undefined;
@@ -128,6 +130,7 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   }
 
   async function list() {
+    if (libraryRequest) void listStories();
     const request = ++historyRequest;
     if (getState().history === "failed") dispatch({ type: "history", value: "loading" });
     try {
@@ -135,6 +138,18 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
       if (!disposed && request === historyRequest) dispatch({ type: "list", dialogs });
     } catch {
       if (!disposed && request === historyRequest) dispatch({ type: "history", value: "failed" });
+    }
+  }
+
+  async function listStories() {
+    if (disposed || !getState().user) return;
+    const request = ++libraryRequest;
+    if (getState().library.status === "failed") dispatch({ type: "library", status: "loading" });
+    try {
+      const stories = await withSession(() => api.listStories());
+      if (!disposed && request === libraryRequest) dispatch({ type: "library", status: "loaded", stories });
+    } catch {
+      if (!disposed && request === libraryRequest) dispatch({ type: "library", status: "failed" });
     }
   }
 
@@ -317,8 +332,10 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
 
   function receive(type: DialogEventType, payload: unknown) {
     if (type === "ready") {
+      const reconnecting = !getState().ready && getState().transcriptLoaded;
       reopened = false;
       dispatch({ type: "ready" });
+      if (reconnecting && libraryRequest) void listStories();
       if (recovery && !localTurn) {
         // A run might have ended while this stream was disconnected.
         dispatch({ type: "remote-run", active: recovery.pending !== null });
@@ -390,11 +407,18 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
         if ("delta" in data && typeof data.delta === "string") dispatch({ type: "delta", text: data.delta });
         else notify("некорректное событие от сервера", "error");
         break;
-      case "message_end":
+      case "message_end": {
         finishTurn();
-        dispatch({ type: "answer-end", id: "message_id" in data && typeof data.message_id === "number" && Number.isInteger(data.message_id) ? data.message_id : undefined });
+        const artifact = "artifact" in data ? readStoryRef(data.artifact) : undefined;
+        dispatch({
+          type: "answer-end",
+          id: "message_id" in data && typeof data.message_id === "number" && Number.isInteger(data.message_id) ? data.message_id : undefined,
+          artifact,
+          text: artifact && "message" in data && typeof data.message === "string" ? data.message : undefined,
+        });
         void list();
         break;
+      }
       case "message_error":
         finishTurn();
         dispatch({ type: "answer-error", text: "message" in data && typeof data.message === "string" ? data.message : "ошибка агента" });
@@ -597,7 +621,18 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     saveVoice(voice);
   }
 
-  return { store, chooseVoice, start, destroy, list, open, create, remove, submit, logout, dismissNews, actions,
+  function readStory(story: StoryRef) {
+    const key = JSON.stringify([story.storyId, story.versionId]);
+    const current = storyRequests.get(key);
+    if (current) return current;
+    const request = withSession(() => api.getStoryVersion(story.storyId, story.versionId))
+      .finally(() => storyRequests.delete(key));
+    storyRequests.set(key, request);
+    return request;
+  }
+
+  return { store, chooseVoice, start, destroy, list, listStories, open, create, remove, submit, logout, dismissNews, actions,
     isUnloading: () => disposed,
+    readStory,
     changePassword: (values: PasswordChange) => withSession(() => auth.changePassword(values)) };
 }

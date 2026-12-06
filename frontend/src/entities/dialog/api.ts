@@ -1,4 +1,4 @@
-import type { DialogSummary, DialogMessage, DialogEventType, DialogRun, DialogRunStatus, ReportNewsItem } from "./model";
+import type { DialogSummary, DialogMessage, DialogEventType, DialogRun, DialogRunStatus, ReportNewsItem, StoryRef, StoryVersion } from "./model";
 
 const EVENT_SOURCE_CLOSED = 2;
 
@@ -38,6 +38,15 @@ function isReport(value: unknown): value is DialogMessage["report"] | undefined 
 
 function isVoiceList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(voice => typeof voice === "string");
+}
+
+export function readStoryRef(value: unknown): StoryRef | undefined {
+  if (!isObject(value) || typeof value.story_id !== "string" || !value.story_id
+    || typeof value.version_id !== "string" || !value.version_id
+    || !isInteger(value.number) || value.number < 1 || typeof value.title !== "string" || !value.title.trim()) {
+    return undefined;
+  }
+  return { storyId: value.story_id, versionId: value.version_id, number: value.number, title: value.title };
 }
 
 export function audioUrl(dialogId: string, messageId: number | string, voice: string | null = null) {
@@ -174,6 +183,7 @@ export class AgentApi {
           || !(item.audio_voices === undefined || isVoiceList(item.audio_voices))) {
           throw new AgentApiError("invalid_response");
         }
+        const artifact = item.role === "assistant" ? readStoryRef(item.artifact) : undefined;
         return {
           id: item.id,
           role: item.role,
@@ -181,9 +191,33 @@ export class AgentApi {
           feedback: item.feedback,
           report: item.report ?? (item.reported === true ? "sent" : null),
           audioVoices: item.audio_voices ?? [],
+          ...(artifact ? { artifact } : {}),
         };
       }),
     };
+  }
+
+  async listStories(): Promise<StoryRef[]> {
+    const body = await this.#readJson("/api/v1/stories", { notFound: false });
+    if (!Array.isArray(body)) throw new AgentApiError("invalid_response");
+    return body.map((item: unknown) => {
+      const latest = isObject(item) ? readStoryRef(item.latest) : undefined;
+      if (!latest) throw new AgentApiError("invalid_response");
+      return latest;
+    });
+  }
+
+  async getStoryVersion(storyId: string, versionId: string): Promise<StoryVersion> {
+    const body = await this.#readJson(
+      `/api/v1/stories/${encodeURIComponent(storyId)}/versions/${encodeURIComponent(versionId)}`,
+      { notFound: true },
+    );
+    const ref = readStoryRef(body);
+    if (!isObject(body) || !ref || ref.storyId !== storyId || ref.versionId !== versionId
+      || typeof body.text !== "string" || (body.format !== "plain_text" && body.format !== "markdown")) {
+      throw new AgentApiError("invalid_response");
+    }
+    return { ...ref, text: body.text, format: body.format };
   }
 
   async deleteDialog(dialogId: string) {

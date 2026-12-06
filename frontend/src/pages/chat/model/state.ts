@@ -1,5 +1,5 @@
 import type { User } from "../../../entities/session";
-import type { AgentApi } from "../../../entities/dialog";
+import type { AgentApi, StoryRef } from "../../../entities/dialog";
 import type { ChatMessage } from "../../../widgets/chat-transcript";
 
 type Dialogs = Awaited<ReturnType<AgentApi["listDialogs"]>>;
@@ -23,6 +23,7 @@ export interface ChatState {
   notice: { text: string; kind: NoticeKind } | null;
   dialogs: Dialogs;
   history: "loading" | "loaded" | "failed";
+  library: { status: "loading" | "loaded" | "failed"; stories: StoryRef[] };
   deletingId: string | null;
   news: News;
 }
@@ -31,7 +32,7 @@ export const initialState: ChatState = {
   voice: "aidar", user: null, loggingOut: false, dialogId: null, title: "Новая история",
   messages: [], greeting: false, ready: false, submitting: false, processing: false,
   hydrating: false, transcriptLoaded: false, switching: false, notice: null,
-  dialogs: [], history: "loading", deletingId: null, news: [],
+  dialogs: [], history: "loading", library: { status: "loading", stories: [] }, deletingId: null, news: [],
 };
 
 export function busy(state: ChatState) {
@@ -45,6 +46,7 @@ type Action =
   | { type: "notice"; text: string; kind: NoticeKind }
   | { type: "list"; dialogs: Dialogs }
   | { type: "history"; value: ChatState["history"] }
+  | { type: "library"; status: ChatState["library"]["status"]; stories?: StoryRef[] }
   | { type: "news"; news: News }
   | { type: "deleting"; id: string | null }
   | { type: "removed"; id: string }
@@ -56,7 +58,7 @@ type Action =
   | { type: "connected"; id: string }
   | { type: "ready" | "disconnected" | "submitting" | "rejected" | "answer-start" | "closed" }
   | { type: "accepted" | "delta" | "answer-error"; text: string }
-  | { type: "answer-end"; id?: number };
+  | { type: "answer-end"; id?: number; artifact?: StoryRef; text?: string };
 
 function answer(messages: ChatMessage[], update: (message: ChatMessage) => ChatMessage) {
   const last = messages.at(-1);
@@ -75,6 +77,7 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
     case "closed": return { ...s, ready: false, processing: false, submitting: false, notice: null };
     case "list": return { ...s, dialogs: a.dialogs, history: "loaded" };
     case "history": return { ...s, history: a.value };
+    case "library": return { ...s, library: { status: a.status, stories: a.stories ?? s.library.stories } };
     case "news": return { ...s, news: a.news };
     case "deleting": return { ...s, deletingId: a.id };
     case "removed": return { ...s, deletingId: null, dialogs: s.dialogs.filter(d => d.dialogId !== a.id) };
@@ -101,9 +104,15 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
     case "answer-start": return { ...s, processing: true, greeting: false, messages: answer(s.messages, m => m) };
     case "delta": return { ...s, processing: true, greeting: false, messages: answer(s.messages, m => ({ ...m, content: m.content + a.text })) };
     case "answer-end": {
+      if (a.artifact && a.id !== undefined && s.messages.some(message => message.id === a.id)) {
+        return { ...s, processing: false };
+      }
       const last = s.messages.at(-1);
-      const messages = last?.role === "assistant" && !last.complete && !last.error
-        ? answer(s.messages, m => ({ ...m, complete: true, id: a.id })) : s.messages;
+      const messages = a.artifact || (last?.role === "assistant" && !last.complete && !last.error)
+        ? answer(s.messages, m => ({
+          ...m, complete: true, id: a.id, content: a.text ?? m.content,
+          ...(a.artifact ? { artifact: a.artifact } : {}),
+        })) : s.messages;
       return { ...s, processing: false, messages };
     }
     case "answer-error": return { ...s, processing: false, greeting: false,

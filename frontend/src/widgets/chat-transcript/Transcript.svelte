@@ -2,12 +2,16 @@
   import krosh from "../../static/characters/krosh.webp";
   import lovelas from "../../static/characters/black-lovelas.webp";
   import { CopyMessage } from "../../features/copy-message";
+  import type { StoryRef } from "../../entities/dialog";
   import StoryWaiting from "./StoryWaiting.svelte";
+  import StoryPill from "./StoryPill.svelte";
   import AnswerActions from "./AnswerActions.svelte";
   import type { ChatMessage, MessageActions } from "./types";
-  let { dialogId, transcriptLoaded, messages, greeting, submitting, processing, voice, actions, reportId, onreport }: {
+  let { dialogId, transcriptLoaded, messages, greeting, submitting, processing, voice, actions, reportId, onreport, openVersionId, onstory, readingTimes, onstoryvisible }: {
     dialogId: string | null; transcriptLoaded: boolean; messages: ChatMessage[]; greeting: boolean; submitting: boolean; processing: boolean; voice: string;
     actions: MessageActions; reportId: number | null; onreport: (id: number | null) => void;
+    openVersionId: string | undefined; onstory: (story: StoryRef, trigger: HTMLButtonElement) => void;
+    readingTimes: ReadonlyMap<string, number>; onstoryvisible: (story: StoryRef) => void;
   } = $props();
   let last = $derived(messages.at(-1));
   let waiting = $derived(submitting || (processing && (last?.role !== "assistant" || last.complete || !last.content.trim())));
@@ -36,8 +40,19 @@
     <div class="sai-row" class:user={message.role === "user"}>
       {#if message.role === "assistant"}<img class="sai-msg-icon" src={lovelas} alt="Чёрный Ловелас" width="36" height="36" />
       {:else}<CopyMessage text={message.content} onerror={() => actions.notify("Не удалось скопировать", "error")} />{/if}
-      <div class="sai-bubble" class:sai-bubble-error={message.error}>{message.content}</div>
-      {#if message.role === "assistant" && message.complete}
+      {#if message.artifact}
+        {@const story = message.artifact}
+        <div class="sai-story-reply">
+          {#if message.content}<div class="sai-bubble">{message.content}</div>{/if}
+          {#key story.versionId}
+            <StoryPill {story} expanded={openVersionId === story.versionId} minutes={readingTimes.get(story.versionId)}
+              onopen={onstory} onvisible={onstoryvisible} />
+          {/key}
+        </div>
+      {:else}
+        <div class="sai-bubble" class:sai-bubble-error={message.error}>{message.content}</div>
+      {/if}
+      {#if message.role === "assistant" && message.complete && (!message.artifact || message.content)}
         <CopyMessage text={message.content} onerror={() => actions.notify("Не удалось скопировать", "error")} />
       {:else if message.role === "assistant"}
         <span class="sai-copy-space" aria-hidden="true"></span>

@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { PasswordSettings } from "../../features/password";
   import { Transcript } from "../../widgets/chat-transcript";
+  import type { StoryRef } from "../../entities/dialog";
   import type { createChat } from "./model/chat";
   import { busy } from "./model/state";
   import Composer from "./ui/Composer.svelte";
   import News from "./ui/News.svelte";
   import Sidebar from "./ui/Sidebar.svelte";
+  import StoryReader from "./ui/StoryReader.svelte";
+  import StoryLibrary from "./ui/StoryLibrary.svelte";
 
   import "./chat.css";
 
@@ -18,11 +22,37 @@
   let actions = $derived(chat.actions(dialogId ?? ""));
   let sidebar = $state(false);
   let narrow = $state(false);
-  let historyButton: HTMLButtonElement;
+  let sidebarOpener: HTMLButtonElement | undefined;
   let drawerCloseButton = $state<HTMLButtonElement>();
   let settings = $state(false);
   let settingsButton: HTMLButtonElement;
   let reportId = $state<number | null>(null);
+  let library = $state(false);
+  let reading = $state<{ dialogId: string | null; story: StoryRef } | null>(null);
+  let openStory = $derived(reading && reading.dialogId === dialogId ? reading.story : null);
+  let storyTrigger: HTMLButtonElement | undefined;
+  const readingTimes = new SvelteMap<string, number>();
+
+  async function loadStory(story: StoryRef) {
+    const version = await chat.readStory(story);
+    const words = version.text.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+    readingTimes.set(version.versionId, Math.max(1, Math.ceil(words / 160)));
+    return version;
+  }
+
+  function estimateStory(story: StoryRef) {
+    if (!readingTimes.has(story.versionId)) void loadStory(story).catch(() => {});
+  }
+
+  function showStory(story: StoryRef, trigger: HTMLButtonElement) {
+    reading = { dialogId, story };
+    storyTrigger = trigger;
+  }
+  async function closeStory() {
+    reading = null;
+    await tick();
+    if (storyTrigger?.isConnected) storyTrigger.focus();
+  }
   function openSettings(trigger: HTMLButtonElement) {
     settingsButton = trigger;
     reportId = null;
@@ -34,10 +64,33 @@
     settingsButton.focus();
   }
   function open(id: string) {
+    library = false;
     reportId = null;
+    reading = null;
     void chat.open(id);
   }
-  async function showHistory() {
+  function create() {
+    library = false;
+    reportId = null;
+    reading = null;
+    void chat.create();
+  }
+  function showGeneration() {
+    if (library) reading = null;
+    library = false;
+    void closeHistory();
+  }
+  function showLibrary(trigger: HTMLButtonElement) {
+    if (!library) reading = null;
+    library = true;
+    sidebarOpener = trigger;
+    void closeHistory();
+    void chat.listStories();
+  }
+  async function showHome(trigger: HTMLButtonElement) {
+    if (library) reading = null;
+    library = false;
+    sidebarOpener = trigger;
     sidebar = true;
     await tick();
     drawerCloseButton?.focus();
@@ -46,7 +99,7 @@
     if (!sidebar) return;
     sidebar = false;
     await tick();
-    historyButton.focus();
+    sidebarOpener?.focus();
   }
   onMount(() => {
     const media = window.matchMedia?.("(width < 821px)");
@@ -64,24 +117,31 @@
   });
 </script>
 <svelte:window onbeforeunload={chat.destroy} />
-<div class="sai" aria-label="Сервис генерации историй со Смешариками">
-  <Sidebar chat={$store} {locked} open={sidebar} {narrow} {settings} {openSettings} bind:drawerCloseButton create={() => { reportId = null; void chat.create(); }}
+<div class="sai" class:with-story={openStory !== null} class:with-history={sidebar} aria-label="Сервис генерации историй со Смешариками">
+  <Sidebar chat={$store} {locked} open={sidebar} {narrow} {settings} {openSettings} bind:drawerCloseButton {library} {showHome} {showLibrary} {create}
     select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} close={closeHistory} />
-  <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть список историй" tabindex="-1" hidden={!sidebar} onclick={closeHistory}></button>
+  <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть меню" tabindex="-1" hidden={!sidebar} onclick={closeHistory}></button>
   <PasswordSettings variant="chat" open={settings} onclose={closeSettings} changePassword={chat.changePassword} isUnloading={chat.isUnloading} />
-  <main class="sai-main" aria-label="Чат с ИИ" inert={settings || (narrow && sidebar)}>
+  <main class="sai-main" aria-label={library ? "Мои истории" : "Чат с ИИ"} inert={settings || (narrow && sidebar)}>
     <header class="sai-chat-head">
-      <button class="sai-history-toggle" id="saiHistoryToggle" type="button" aria-label="Мои истории"
-        aria-haspopup="dialog" aria-controls="saiSidebar" aria-expanded={sidebar} bind:this={historyButton} onclick={showHistory}></button>
       <div class="sai-heading">
-        <h1 class="sai-title" id="saiTitle" {title}>{title}</h1>
+        <h1 class="sai-title" id="saiTitle" title={library ? "Мои истории" : title}>{library ? "Мои истории" : title}</h1>
       </div>
     </header>
-    <News news={$store.news} dismiss={chat.dismissNews} {open} />
-    {#key dialogId}
-      <Transcript {dialogId} transcriptLoaded={$store.transcriptLoaded} messages={$store.messages} submitting={$store.submitting} processing={$store.processing} greeting={$store.greeting} voice={$store.voice} {actions} {reportId} onreport={id => reportId = id} />
-    {/key}
-    <div class="sai-notice" role="status" data-kind={$store.notice?.kind}>{$store.notice?.text ?? ""}</div>
-    <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} welcome={$store.greeting} voice={$store.voice} {settings} chooseVoice={chat.chooseVoice} submit={chat.submit} />
+    <div class="sai-generation" id="saiGeneration" hidden={library}>
+      <News news={$store.news} dismiss={chat.dismissNews} {open} />
+      {#key dialogId}
+        <Transcript {dialogId} transcriptLoaded={$store.transcriptLoaded} messages={$store.messages} submitting={$store.submitting} processing={$store.processing} greeting={$store.greeting} voice={$store.voice} {actions} {reportId} onreport={id => reportId = id} openVersionId={openStory?.versionId} onstory={showStory} {readingTimes} onstoryvisible={estimateStory} />
+      {/key}
+      <div class="sai-notice" role="status" data-kind={$store.notice?.kind}>{$store.notice?.text ?? ""}</div>
+      <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} welcome={$store.greeting} voice={$store.voice} {settings} chooseVoice={chat.chooseVoice} submit={chat.submit} />
+    </div>
+    <StoryLibrary open={library} state={$store.library} openVersionId={openStory?.versionId} onstory={showStory}
+      ongeneration={showGeneration} onreload={chat.listStories} />
   </main>
+  {#if openStory}
+    {#key openStory.versionId}
+      <StoryReader story={openStory} minutes={readingTimes.get(openStory.versionId)} load={loadStory} onclose={closeStory} />
+    {/key}
+  {/if}
 </div>

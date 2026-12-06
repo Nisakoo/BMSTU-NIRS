@@ -11,6 +11,19 @@ export interface DialogMessage {
   feedback: number | null;
   report: 'sent' | 'reviewed' | null;
   audioVoices: string[];
+  artifact?: StoryRef;
+}
+
+export interface StoryRef {
+  storyId: string;
+  versionId: string;
+  number: number;
+  title: string;
+}
+
+export interface StoryVersion extends StoryRef {
+  text: string;
+  format: 'plain_text' | 'markdown';
 }
 
 export interface ReportNewsItem {

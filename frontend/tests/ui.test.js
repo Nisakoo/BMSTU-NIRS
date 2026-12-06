@@ -96,6 +96,8 @@ async function setup(submitResponse, {
   listStatuses = [200],
   dialogs = [],
   transcripts = {},
+  readLibrary,
+  readVersion,
   runResponse,
   feedbackStatuses = [204],
   deleteStatuses = [204],
@@ -158,6 +160,15 @@ async function setup(submitResponse, {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  if (readVersion) {
+    vi.stubGlobal("HTMLDialogElement", window.HTMLDialogElement);
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true, writable: true, value() { this.open = true; },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, "close", {
+      configurable: true, writable: true, value() { this.open = false; },
+    });
+  }
   const objectUrls = [];
   const revokedUrls = [];
   URL.createObjectURL = blob => {
@@ -249,6 +260,8 @@ async function setup(submitResponse, {
       runRequests.push(args[0]);
       return runResponse(args[0].split("/").at(-1));
     }
+    if (readLibrary && args[0] === "/api/v1/stories") return readLibrary();
+    if (readVersion && args[0].startsWith("/api/v1/stories/")) return readVersion(args[0]);
     if (args[0].endsWith("/messages") && args.length === 1) {
       historyRequests.push(args[0]);
       const id = decodeURIComponent(args[0].split("/")[4]);
@@ -299,7 +312,7 @@ async function setup(submitResponse, {
     krosh: () => all(".sai-krosh"),
     sidebar: get("#saiSidebar"),
     backdrop: get("#saiBackdrop"),
-    toggle: get("#saiHistoryToggle"),
+    toggle: get("#saiHome"),
     newStory: get("#saiNewStory"),
     history: get("#saiHistory"),
     historyState: get("#saiHistoryState"),
@@ -358,6 +371,136 @@ async function setup(submitResponse, {
     storage,
   };
 }
+
+test("a finished story opens its exact version and keeps generated markup inert", async () => {
+  const ref = { story_id: "story-1", version_id: "version-2", number: 2, title: "Звезда для двоих" };
+  const paths = [];
+  const ui = await setup(deferred(), {
+    readVersion: path => {
+      paths.push(path);
+      return {
+        status: 200,
+        json: async () => ({
+          ...ref, format: "markdown",
+          text: "## Начало\n\n**Ночь и *звёзды***\n\n- Привет\n- Пока\n\n"
+            + "слово ".repeat(321) + "\n\n"
+            + "<img src=x onerror='alert(1)'>\n\n[ссылка](javascript:alert(1))\n\n![изображение](/picture)\n\n**незакрытый",
+        }),
+      };
+    },
+  });
+  ui.source.emit("message_end", { message_id: 42, message: "Вот и сказка!", artifact: ref });
+  ui.source.emit("message_end", { message_id: 42, message: "Вот и сказка!", artifact: ref });
+  await settle();
+  assert.equal(ui.messages.querySelectorAll(".sai-story-pill").length, 1);
+  const pill = ui.messages.querySelector(".sai-story-pill");
+  assert.equal(pill.querySelector(".sai-story-pill-label > span").textContent, "3 мин чтения · Версия 2");
+  const versionPath = "/api/v1/stories/story-1/versions/version-2";
+  assert.deepEqual(paths, [versionPath]);
+  pill.focus();
+  await fire(pill, "click");
+  assert.deepEqual(paths, [versionPath, versionPath]);
+  const reader = document.querySelector("dialog.sai-story-reader");
+  assert.equal(reader.open, true);
+  assert.equal(reader.querySelector("h3").textContent, "Начало");
+  assert.equal(reader.querySelector("strong em").textContent, "звёзды");
+  assert.equal(reader.querySelectorAll("li").length, 2);
+  assert.equal(reader.querySelector("img, a, [onerror]"), null);
+  assert.match(reader.textContent, /<img src=x onerror='alert\(1\)'>.*\[ссылка\]\(javascript:alert\(1\)\).*\*\*незакрытый/s);
+  assert.equal(ui.messages.textContent.includes("Ночь и"), false);
+  await fire(reader.querySelector(".sai-story-close"), "click");
+  assert.equal(document.querySelector(".sai-story-reader"), null);
+  assert.equal(document.activeElement, pill);
+});
+
+test("story cards restored from history can retry a failed load and keep plain text verbatim", async () => {
+  const ref = { story_id: "story-1", version_id: "version-1", number: 1, title: "Первая сказка" };
+  const dialogId = "3ae8443e-a136-4352-94be-eaa04f6a52d7";
+  const firstRead = deferred();
+  let reads = 0;
+  await setup(deferred(), {
+    initSession: () => sessionStorage.setItem("smeshariki.dialog.user-1", dialogId),
+    transcripts: {
+      [dialogId]: { status: 200, json: async () => ({
+        title: "Чат",
+        messages: [{ id: 1, role: "assistant", content: "История готова", feedback: null, artifact: ref }],
+      }) },
+    },
+    readVersion: () => ++reads === 1 ? firstRead.promise : {
+      status: 200, json: async () => ({ ...ref, format: "plain_text", text: "**Было**\nОднажды" }),
+    },
+  });
+  const pill = document.querySelector(".sai-story-pill");
+  await fire(pill, "click");
+  assert.equal(reads, 1);
+  firstRead.resolve({ status: 503 });
+  await settle();
+  const reader = document.querySelector(".sai-story-reader");
+  assert.match(reader.querySelector("[role=alert]").textContent, /Не удалось/);
+  await fire(reader.querySelector(".sai-story-retry"), "click");
+  assert.equal(reader.querySelector(".sai-story-source").textContent, "**Было**\nОднажды");
+  assert.equal(reader.querySelector("strong"), null);
+  assert.equal(pill.querySelector(".sai-story-pill-label > span").textContent, "1 мин чтения");
+});
+
+test("the library replaces a story with its committed revision while chat links keep their versions", async () => {
+  const dialogId = "817e3ada-46e0-4940-885c-39d6ae938f24";
+  const first = { story_id: "story-1", version_id: "version-1", number: 1, title: "Звезда для двоих" };
+  const latest = { ...first, version_id: "version-2", number: 2, title: "Звезда для друзей" };
+  const message = (id, artifact) => ({ id, role: "assistant", content: "Сказка готова", feedback: null, artifact });
+  const submitted = deferred();
+  let completed = false;
+  const ui = await setup(submitted, {
+    initSession: () => sessionStorage.setItem("smeshariki.dialog.user-1", dialogId),
+    transcripts: { [dialogId]: () => transcript(first.title, completed
+      ? [message(1, first), message(3, latest)] : [message(1, first)]) },
+    readLibrary: () => ({ status: 200, json: async () => [{ latest: completed ? latest : first }] }),
+    runResponse: runId => ({
+      status: 200,
+      json: async () => ({ run_id: runId, status: completed ? "completed" : "running", message_id: completed ? 3 : null }),
+    }),
+    readVersion: path => ({ status: 200, json: async () => ({
+      ...(path.endsWith("version-2") ? latest : first), format: "plain_text", text: path,
+    }) }),
+  });
+  const generation = document.querySelector("#saiHome");
+  const library = document.querySelector('[aria-controls="saiLibrary"]');
+  const cards = () => [...document.querySelectorAll(".sai-library-story")];
+  assert.deepEqual([...document.querySelectorAll(".sai-workspace-nav button")]
+    .map(button => button.getAttribute("aria-label")), ["Главная", "Мои истории"]);
+
+  input(ui.prompt, "Переделай концовку");
+  await fire(library, "click");
+  assert.equal(document.querySelector("#saiGeneration").hidden, true);
+  assert.equal(library.getAttribute("aria-current"), "page");
+  assert.match(cards()[0].textContent, /Звезда для двоих/);
+  await fire(generation, "click");
+  assert.equal(generation.getAttribute("aria-expanded"), "true");
+  assert.equal(ui.prompt.value, "Переделай концовку");
+  assert.equal(ui.requests.length, 0);
+  const submission = fire(ui.form, "submit");
+  const runId = ui.requests.at(-1)[1].headers["X-Run-ID"];
+  submitted.resolve({ status: 202, headers: new Headers({ "X-Run-ID": runId }) });
+  await submission;
+  await fire(library, "click");
+  assert.match(cards()[0].textContent, /Звезда для двоих/);
+
+  completed = true;
+  ui.source.emit("message_end", { run_id: runId, message_id: 3, artifact: latest });
+  await settle();
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0].textContent, /Звезда для друзей.*Версия 2/s);
+  await fire(cards()[0], "click");
+  const reader = document.querySelector(".sai-story-reader");
+  assert.match(reader.querySelector(".sai-story-source").textContent, /version-2$/);
+  await fire(reader.querySelector(".sai-story-close"), "click");
+
+  await fire(generation, "click");
+  const pills = ui.messages.querySelectorAll(".sai-story-pill");
+  assert.equal(pills.length, 2);
+  await fire(pills[0], "click");
+  assert.match(document.querySelector(".sai-story-source").textContent, /version-1$/);
+});
 
 test("dialog creation retries and recovers without a page reload", async () => {
   const ui = await setup(deferred(), { createStatuses: [503, 201] });
@@ -999,9 +1142,10 @@ test("a 401 on the story list refreshes the session and retries once", async () 
   assert.deepEqual(ui.redirects, []);
 });
 
-test("the history panel opens from the header and closes on choice or backdrop", async () => {
+test("the history panel opens from Home and closes on choice or backdrop", async () => {
   const ui = await setup(deferred(), { dialogs: SAVED, transcripts: { "d-2": transcript("Ракета", []) } });
-  assert.equal(ui.toggle.getAttribute("aria-label"), "Мои истории");
+  assert.equal(ui.toggle.getAttribute("aria-label"), "Главная");
+  assert.equal(ui.document.querySelector("#saiHistoryToggle"), null);
   fire(ui.toggle, "click");
   assert.equal(ui.sidebar.classList.contains("is-open"), true);
   assert.equal(ui.backdrop.hidden, false);

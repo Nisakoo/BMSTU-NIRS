@@ -1,4 +1,4 @@
-import type { AgentApi } from "../../entities/dialog";
+import type { AgentApi, StoryRef } from "../../entities/dialog";
 
 export interface ChatMessage {
   role: "assistant" | "user";
@@ -9,6 +9,7 @@ export interface ChatMessage {
   feedback?: number | null;
   report?: "reviewed" | "sent" | null;
   audioVoices?: string[];
+  artifact?: StoryRef;
 }
 
 export interface MessageActions {
