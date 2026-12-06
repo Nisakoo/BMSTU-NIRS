@@ -13,6 +13,8 @@
     flex: none;
     width: 36px;
     height: 36px;
+    border-radius: 50%;
+    background: #24435d;
   }
 
   .flower {
@@ -31,6 +33,7 @@
     display: inline-flex;
     align-items: baseline;
     gap: .45em;
+    font-family: var(--play-font);
     font-weight: 850;
     letter-spacing: -.022em;
     white-space: nowrap;

@@ -16,7 +16,7 @@
 
 <section class="adm-panel adm-reports-panel" id="reports" aria-labelledby="reportsTitle">
   <div class="adm-panel-heading">
-    <div><p class="adm-section-kicker">Безопасность</p><h2 id="reportsTitle">Жалобы на ответы</h2></div>
+    <h2 id="reportsTitle">Жалобы на ответы</h2>
     <div class="adm-periods adm-report-filters" role="group" aria-label="Статус жалоб">
       {#each REPORT_FILTERS as filter}
         <button type="button" data-report-filter={filter} aria-pressed={filter === $model.filter} onclick={() => model.load(filter)}>{filterNames[filter]}</button>

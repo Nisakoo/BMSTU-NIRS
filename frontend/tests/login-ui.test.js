@@ -71,17 +71,32 @@ test("page starts in login mode and stays for a guest", async () => {
   assert.equal(elements.authSubmit.disabled, false);
 });
 
-test("night background can be toggled without resetting the login form", async () => {
-  const { elements } = await mount();
-  const toggle = document.querySelector(".auth-scene-toggle");
+test("the star replays the starfall without submitting or clearing the form", async () => {
+  const { elements, api } = await mount();
+  const star = document.querySelector('button[aria-label="Запустить звездопад"]');
   elements.authLogin.value = "krosh";
 
-  assert.equal(toggle.getAttribute("aria-pressed"), "false");
-  flushSync(() => toggle.click());
-  assert.equal(toggle.getAttribute("aria-pressed"), "true");
-  assert.equal(elements.authLogin.value, "krosh");
-  flushSync(() => toggle.click());
-  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  vi.useFakeTimers();
+  try {
+    assert.equal(document.querySelector(".starfall"), null);
+    flushSync(() => star.click());
+    const first = document.querySelector(".starfall");
+    assert.ok(first);
+
+    vi.advanceTimersByTime(1800);
+    flushSync(() => star.click());
+    const replay = document.querySelector(".starfall");
+    assert.ok(replay);
+    assert.notEqual(replay, first);
+    flushSync(() => vi.advanceTimersByTime(800));
+    assert.equal(document.querySelector(".starfall"), replay);
+    flushSync(() => vi.advanceTimersByTime(1800));
+    assert.equal(document.querySelector(".starfall"), null);
+    assert.equal(elements.authLogin.value, "krosh");
+    assert.deepEqual(api.calls, [["me"], ["refresh"]]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("an existing session redirects to the chat", async () => {

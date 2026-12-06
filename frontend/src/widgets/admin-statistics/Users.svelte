@@ -10,7 +10,7 @@
 
 <section class="adm-panel adm-users-panel" id="users" aria-labelledby="usersTitle">
   <div class="adm-panel-heading">
-    <div><p class="adm-section-kicker">Аудитория</p><h2 id="usersTitle">Последние пользователи</h2></div>
+    <h2 id="usersTitle">Последние пользователи</h2>
     <span class="adm-caption">по последней активности</span>
   </div>
   <div class="adm-user-head" aria-hidden="true">
@@ -20,12 +20,21 @@
     {#each users as user (user.id)}
       <article class="adm-user-row" role="listitem">
         <div class="adm-user-identity">
-          <span class="adm-user-avatar">{initials(user.login)}</span>
+          <span class="adm-user-avatar" aria-hidden="true">{initials(user.login)}</span>
           <span class="adm-user-details"><strong>{user.login}</strong><small>{user.role === "admin" ? "администратор" : "пользователь"}</small></span>
         </div>
-        <span class="adm-user-cell" data-label="Активность">{user.lastActiveAt ? formatActivity(user.lastActiveAt, now) : "ещё не входил"}</span>
-        <span class="adm-user-cell" data-label="Диалоги">{formatInteger(user.dialogs)}</span>
-        <span class="adm-user-cell" data-label="Регистрация">{formatDay(user.registeredAt, now)}</span>
+        <span class="adm-user-cell">
+          <span class="adm-user-cell-label">Активность</span>
+          <span class="adm-user-cell-value">{user.lastActiveAt ? formatActivity(user.lastActiveAt, now) : "ещё не входил"}</span>
+        </span>
+        <span class="adm-user-cell">
+          <span class="adm-user-cell-label">Диалоги</span>
+          <span class="adm-user-cell-value">{formatInteger(user.dialogs)}</span>
+        </span>
+        <span class="adm-user-cell">
+          <span class="adm-user-cell-label">Регистрация</span>
+          <span class="adm-user-cell-value">{formatDay(user.registeredAt, now)}</span>
+        </span>
       </article>
     {:else}
       <p class="adm-users-empty" role="listitem">Пользователей пока нет</p>

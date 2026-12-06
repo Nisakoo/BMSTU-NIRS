@@ -1,9 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { keepDialogFocus } from "../../../shared/ui/dialog-focus";
   import { BrandMark } from "../../../shared/ui/brand";
   import type { ChatState } from "../model/state";
-  let { chat, locked, open, openSettings, settings, create, select, remove, reload, logout, close }: {
-    chat: ChatState; locked: boolean; open: boolean; settings: boolean;
+  let { chat, locked, open, narrow, openSettings, settings, create, select, remove, reload, logout, close, drawerCloseButton = $bindable() }: {
+    chat: ChatState; locked: boolean; open: boolean; narrow: boolean; settings: boolean; drawerCloseButton: HTMLButtonElement | undefined;
     openSettings: (trigger: HTMLButtonElement) => void; create: () => void;
     select: (id: string) => void; remove: (id: string) => Promise<void>;
     reload: () => void; logout: () => void; close: () => void;
@@ -28,14 +29,20 @@
     }
   }
 
-  function handleEscape(event: KeyboardEvent) {
+  let drawer: HTMLElement;
+  function handleKeys(event: KeyboardEvent) {
+    if (open && narrow && !settings) keepDialogFocus(event, drawer);
     if (event.key !== "Escape" || event.defaultPrevented || settings) return;
     if (accountOpen) {
       event.preventDefault();
       accountOpen = false;
       accountButton.focus();
     } else if (confirming && !chat.deletingId) {
+      event.preventDefault();
       void cancel();
+    } else if (open) {
+      event.preventDefault();
+      close();
     }
   }
 
@@ -54,10 +61,14 @@
     Array.from(rows.querySelectorAll<HTMLButtonElement>(".sai-history-delete")).find(el => el.dataset.id === id)?.focus();
   }
 </script>
-<svelte:document onkeydown={handleEscape} onclick={dismissOutside} onfocusin={dismissOutside} />
-<aside class="sai-sidebar" class:is-open={open} id="saiSidebar" aria-label="Мои истории">
-  <div class="sai-brand"><BrandMark /></div>
-  <button class="sai-new" id="saiNewStory" type="button" disabled={locked || !chat.user} onclick={() => { close(); create(); }}>+ Новая история</button>
+<svelte:document onkeydown={handleKeys} onclick={dismissOutside} onfocusin={dismissOutside} />
+<aside class="sai-sidebar" class:is-open={open} id="saiSidebar" aria-label="Мои истории" bind:this={drawer} role={narrow ? "dialog" : undefined}
+  aria-modal={narrow && open ? true : undefined} inert={settings || (narrow && !open)}>
+  <div class="sai-sidebar-head">
+    <div class="sai-brand"><BrandMark /></div>
+    <button class="sai-sidebar-close" type="button" aria-label="Закрыть список историй" bind:this={drawerCloseButton} onclick={close}>×</button>
+  </div>
+  <button class="sai-new" id="saiNewStory" type="button" disabled={locked || !chat.user} onclick={() => { close(); create(); }}><span aria-hidden="true">+</span> Новая история</button>
   <h2 class="sai-history-title">Мои истории</h2>
   <nav class="sai-history-wrap" aria-label="Сохранённые истории">
     <ul class="sai-history" id="saiHistory" bind:this={rows}>

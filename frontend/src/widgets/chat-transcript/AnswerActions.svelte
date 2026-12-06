@@ -12,7 +12,8 @@
 </script>
 <div class="sai-feedback" class:is-rated={rated}>
   <Ratings initial={message.feedback ?? null} rate={score => actions.rate(id, score)} notify={actions.notify} onselection={value => rated = value} />
-  <Report initial={message.report ?? null} {open} {toggle} send={(reason, comment) => actions.report(id, reason, comment)} notify={actions.notify} />
   <Voiceover {dialogId} {id} {voice} available={message.audioVoices ?? []}
-    startAudio={actions.startAudio} getAudio={actions.getAudio} downloadAudio={actions.downloadAudio} />
+    startAudio={actions.startAudio} getAudio={actions.getAudio} downloadAudio={actions.downloadAudio}>
+    <Report initial={message.report ?? null} {open} {toggle} send={(reason, comment) => actions.report(id, reason, comment)} notify={actions.notify} />
+  </Voiceover>
 </div>

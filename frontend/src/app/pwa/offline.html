@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark" />
   <title>Нет подключения</title>
   <style>
@@ -11,17 +11,29 @@
       padding: 1.5rem;
       box-sizing: border-box;
       min-height: 100vh;
+      min-height: 100dvh;
       display: grid;
       place-items: center;
-      background: #0d2439;
-      color: #fff;
+      background: #091828;
+      color: #f6f9ff;
       font: 1rem/1.5 system-ui, sans-serif;
       text-align: center;
     }
-    h1 { font-size: clamp(1.25rem, 4vw, 2rem); }
+    main {
+      max-width: 24rem;
+      padding: 1.5rem;
+    }
+    .flower {
+      color: #ffd95a;
+      font-size: 2rem;
+    }
+    h1 {
+      margin: .4rem 0 0;
+      font: 750 clamp(1.25rem, 4vw, 2rem)/1.2 "Trebuchet MS", system-ui, sans-serif;
+    }
   </style>
 </head>
 <body>
-  <main><h1>Проверьте ваше подключение к Интернету</h1></main>
+  <main><span class="flower" aria-hidden="true">✿</span><h1>Проверьте ваше подключение к Интернету</h1></main>
 </body>
 </html>

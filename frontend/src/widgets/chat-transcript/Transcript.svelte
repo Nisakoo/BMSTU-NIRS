@@ -1,5 +1,6 @@
 <script lang="ts">
-  import krosh from "../../static/characters/krosh.png";
+  import krosh from "../../static/characters/krosh.webp";
+  import lovelas from "../../static/characters/black-lovelas.webp";
   import { CopyMessage } from "../../features/copy-message";
   import StoryWaiting from "./StoryWaiting.svelte";
   import AnswerActions from "./AnswerActions.svelte";
@@ -22,14 +23,18 @@
 <div class="sai-messages" id="saiMessages" bind:this={log} role="log" aria-label="Сообщения истории" aria-live="polite" aria-busy={processing || submitting}>
   {#if greeting && !waiting}
     <div class="sai-krosh">
-      <div class="sai-krosh-pic"><img src={krosh} alt="Крош" width="420" height="420" decoding="async" /></div>
-      <p class="sai-krosh-say"><b>Ёлки-иголки, привет!</b> Я Крош. Давай сочиним что-нибудь такое, чтобы даже Кар-Карыч удивился! Кого берём в историю и куда отправимся?</p>
-      <p class="sai-krosh-sub">Напиши идею или выбери тему ниже</p>
+      <div class="sai-krosh-pic">
+        <img src={krosh} alt="Крош" width="420" height="420" decoding="async" />
+      </div>
+      <div class="sai-krosh-say">
+        <h2>Ёлки‑иголки,<br /><span>привет!</span></h2>
+        <p>Напиши идею или выбери тему. Вместе сочиним сказку!</p>
+      </div>
     </div>
   {/if}
   {#each messages.filter(m => m.role === "user" || m.complete || m.content.trim()) as message}
     <div class="sai-row" class:user={message.role === "user"}>
-      {#if message.role === "assistant"}<div class="sai-msg-icon" aria-hidden="true">⭐</div>
+      {#if message.role === "assistant"}<img class="sai-msg-icon" src={lovelas} alt="Чёрный Ловелас" width="36" height="36" />
       {:else}<CopyMessage text={message.content} onerror={() => actions.notify("Не удалось скопировать", "error")} />{/if}
       <div class="sai-bubble" class:sai-bubble-error={message.error}>{message.content}</div>
       {#if message.role === "assistant" && message.complete}

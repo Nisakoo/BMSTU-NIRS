@@ -1001,6 +1001,7 @@ test("a 401 on the story list refreshes the session and retries once", async () 
 
 test("the history panel opens from the header and closes on choice or backdrop", async () => {
   const ui = await setup(deferred(), { dialogs: SAVED, transcripts: { "d-2": transcript("Ракета", []) } });
+  assert.equal(ui.toggle.getAttribute("aria-label"), "Мои истории");
   fire(ui.toggle, "click");
   assert.equal(ui.sidebar.classList.contains("is-open"), true);
   assert.equal(ui.backdrop.hidden, false);

@@ -10,7 +10,7 @@
 
 <section class="adm-panel adm-quality-panel" aria-labelledby="qualityTitle">
   <div class="adm-panel-heading">
-    <div><p class="adm-section-kicker">Состояние агента</p><h2 id="qualityTitle">Качество ответов</h2></div>
+    <h2 id="qualityTitle">Качество ответов</h2>
   </div>
   <div class="adm-quality" id="adminQuality">
     <div class="adm-quality-summary">

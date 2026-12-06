@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
+  import { keepDialogFocus } from '../../shared/ui/dialog-focus';
   import type { PasswordChange } from '../../entities/session';
   import { createPasswordSettings } from './model';
 
@@ -17,6 +18,7 @@
   let prefix = $derived(variant === 'admin' ? 'admin' : 'sai');
   let css = $derived(variant === 'admin' ? 'adm' : 'sai');
   let locked = $derived($settings.status === 'saving');
+  let dialog: HTMLDivElement;
   let form: HTMLFormElement;
   let current: HTMLInputElement;
   let next: HTMLInputElement;
@@ -44,10 +46,14 @@
   }
 </script>
 
-<svelte:document onkeydown={event => { if (event.key === 'Escape') close(); }} />
+<svelte:document onkeydown={event => {
+  if (!open || event.defaultPrevented) return;
+  if (event.key === 'Escape') close();
+  else keepDialogFocus(event, dialog);
+}} />
 <div class="{css}-settings" id="{prefix}Settings" hidden={!open} role="presentation"
   onclick={event => { if (event.target === event.currentTarget) close(); }}>
-  <div class="{css}-settings-card" role="dialog" aria-modal="true" aria-labelledby="{prefix}SettingsTitle">
+  <div class="{css}-settings-card" role="dialog" bind:this={dialog} aria-modal="true" aria-labelledby="{prefix}SettingsTitle">
     <div class="{css}-settings-head">
       <h2 class="{css}-settings-title" id="{prefix}SettingsTitle">Настройки</h2>
       <button class="{css}-settings-close" id="{prefix}SettingsClose" type="button" aria-label="Закрыть" title="Закрыть" disabled={locked} onclick={close}>×</button>

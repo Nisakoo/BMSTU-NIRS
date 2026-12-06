@@ -35,11 +35,9 @@
   }
 </script>
 <svelte:document onkeydown={e => { if (open && e.key === "Escape") { e.preventDefault(); close(); } }} />
-<div class="sai-report-line">
-  <button type="button" class="sai-report" class:is-sent={status === "sent"} class:is-reviewed={status === "reviewed"}
-    aria-label={status ? label : "Пожаловаться на историю"} aria-expanded={open} disabled={!!status}
-    bind:this={flag} onclick={togglePanel}>{label}</button>
-</div>
+<button type="button" class="sai-report" class:is-sent={status === "sent"} class:is-reviewed={status === "reviewed"}
+  aria-label={status ? label : "Пожаловаться на историю"} aria-expanded={open} disabled={!!status}
+  bind:this={flag} onclick={togglePanel}>{label}</button>
 {#if open}
 <div class="sai-report-panel" role="dialog" aria-label="Что не так с историей?">
   <div class="sai-report-title">Что не так с историей?</div>

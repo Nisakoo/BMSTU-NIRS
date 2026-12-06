@@ -124,7 +124,7 @@ test("administrator sees greeting, backend figures and safe recent user details"
   expect($("#adminGreeting b")).toBeNull();
   expect($("#adminContent").hidden).toBe(false);
   expect($("#adminError").hidden).toBe(true);
-  expect($("#adminPeriodLabel").textContent).toBe("30 дней");
+  expect($("#adminPeriodLabel").textContent).toBe("Период отчёта");
   expect(periodButton("30").ariaPressed).toBe("true");
   expect($("#adminComparison").textContent).toBe("Новых пользователей: 4");
   expect(all(".adm-metric").map(el => [el.dataset.metric, el.querySelector("strong").textContent]))
@@ -132,15 +132,18 @@ test("administrator sees greeting, backend figures and safe recent user details"
   const rows = all(".adm-user-row");
   expect(rows).toHaveLength(3);
   expect(rows[0].textContent).toContain("пользователь");
+  expect([...rows[0].querySelectorAll(".adm-user-cell-label")].map(label => label.textContent))
+    .toEqual(["Активность", "Диалоги", "Регистрация"]);
+  const values = rows.map(row => [...row.querySelectorAll(".adm-user-cell-value")].map(cell => cell.textContent));
   expect(rows[0].textContent).toContain("сегодня, 12:48");
-  expect(rows[0].children[2].textContent).toBe("12");
-  expect(rows[0].children[3].textContent).toBe("вчера");
+  expect(values[0][1]).toBe("12");
+  expect(values[0][2]).toBe("вчера");
   expect(rows[1].textContent).toContain("администратор");
   expect(rows[1].textContent).toContain("вчера, 21:17");
-  expect(rows[1].children[2].textContent).toBe("1 234");
-  expect(rows[1].children[3].textContent).toMatch(/^1 июн/);
+  expect(values[1][1]).toBe("1 234");
+  expect(values[1][2]).toMatch(/^1 июн/);
   expect(rows[2].textContent).toContain("ещё не входил");
-  expect(rows[2].children[3].textContent).toMatch(/^2 янв\.? 2025/);
+  expect(values[2][2]).toMatch(/^2 янв\.? 2025/);
   expect(rows[2].querySelector("strong").textContent).toBe("<b>Pin</b>");
   expect(rows[2].querySelector("b")).toBeNull();
   expect($("#adminReportsBadge").textContent).toBe("3");
@@ -187,7 +190,6 @@ test("period changes lock duplicate requests and replace statistics including em
   await settle();
   expect(periodButton("90").ariaPressed).toBe("true");
   expect(all("[data-period]").some(button => button.disabled)).toBe(false);
-  expect($("#adminPeriodLabel").textContent).toBe("90 дней");
   expect($("#adminComparison").textContent).toContain("8");
   expect($("#adminChartDescription").textContent).toBe("Историй за 90 дней нет.");
   expect($("#adminQuality").textContent).toContain("Оценок пока нет");

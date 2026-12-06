@@ -2,10 +2,11 @@
   import { onMount, tick } from "svelte";
   import { LENGTH_STEPS, VOICES, presets } from "../model/options";
 
-  let { disabled, waiting, voice, chooseVoice, submit, settings }: {
+  let { disabled, waiting, voice, chooseVoice, submit, settings, welcome }: {
     disabled: boolean; waiting: boolean; voice: string; chooseVoice: (id: string) => void;
-    submit: (text: string, minutes: number | null) => Promise<boolean>; settings: boolean;
+    submit: (text: string, minutes: number | null) => Promise<boolean>; settings: boolean; welcome: boolean;
   } = $props();
+  const topicIcons = ["🤝", "🧭", "🌙", "🚀", "💗", "💡"];
   let draft = $state("");
   let preset = $state("");
   let step = $state(LENGTH_STEPS.length - 1);
@@ -75,7 +76,7 @@
     else voiceMenu.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
   }
   function keys(e: KeyboardEvent) {
-    if (e.key === "Escape" && menu) {
+    if (e.key === "Escape" && menu && !e.defaultPrevented) {
       e.preventDefault();
       (menu === "length" ? lengthButton : voiceButton).focus();
       menu = null;
@@ -96,7 +97,16 @@
   }
 </script>
 <svelte:document onclick={outside} onkeydown={keys} />
-<div class="sai-compose-wrap">
+<div class="sai-compose-wrap" class:is-welcome={welcome}>
+  <div class="sai-chips" role="group" aria-label="Темы историй">
+    {#each Object.entries(presets) as [name, value], index (name)}
+      <button class="sai-chip" class:is-selected={preset === name} type="button" aria-pressed={preset === name} {disabled}
+        onclick={() => { edit(value, name); prompt.focus(); }}>
+        <span class="sai-chip-icon" aria-hidden="true">{topicIcons[index]}</span>
+        <span>{name}</span>
+      </button>
+    {/each}
+  </div>
   <form class="sai-composer" class:is-expanded={expanded} id="saiForm" bind:this={form} onsubmit={send}>
     <textarea class="sai-composer-measure" rows="1" readonly inert bind:this={measure}></textarea>
     <textarea id="saiPrompt" rows="1" placeholder="Идея для сказки" aria-label="Идея для истории"
@@ -138,10 +148,4 @@
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12.4 20 5l-5.8 14-2.5-5.1L4 12.4Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m11.7 13.9 3.5-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
   </form>
-  <div class="sai-chips">
-    {#each Object.entries(presets) as [name, value] (name)}
-      <button class="sai-chip" class:is-selected={preset === name} type="button" aria-pressed={preset === name} {disabled}
-        onclick={() => { edit(value, name); prompt.focus(); }}>{name}</button>
-    {/each}
-  </div>
 </div>

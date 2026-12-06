@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import { audioUrl } from "../../entities/dialog";
   import { createVoiceover, type VoiceRequests } from "./model";
 
-  let { dialogId, id, voice, available, startAudio, getAudio, downloadAudio }:
-    { dialogId: string; id: number; voice: string; available: string[] } & VoiceRequests = $props();
+  let { dialogId, id, voice, available, startAudio, getAudio, downloadAudio, children }:
+    { dialogId: string; id: number; voice: string; available: string[]; children?: Snippet } & VoiceRequests = $props();
   const model = untrack(() => createVoiceover(id, { startAudio, getAudio, downloadAudio }));
   onDestroy(model.dispose);
   let blob = $derived($model.generated[voice]);
@@ -52,10 +52,11 @@
     return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
   }
 </script>
-<div class="sai-voice-line">
-  <button class="sai-voice-button" type="button" disabled={has ? $model.downloading : $model.generating} onclick={has ? download : generate}>{has ? "Скачать" : $model.generating ? "Готовим озвучку…" : "Озвучить"}</button>
+<div class="sai-voice-line" role="group" aria-label="Действия с ответом">
+  <button class="sai-voice-button" class:is-download={has} type="button" disabled={has ? $model.downloading : $model.generating} onclick={has ? download : generate}>{has ? "Скачать" : $model.generating ? "Готовим озвучку…" : "Озвучить"}</button>
   <button class="sai-voice-refresh" type="button" aria-label="Озвучить заново" hidden={!has} disabled={$model.generating} onclick={generate}>↻</button>
-  <span class="sai-voice-state" aria-live="polite">{$model.notice}</span>
+  {@render children?.()}
+  <span class="sai-voice-state" class:sai-sr-only={$model.generating && !has} aria-live="polite">{$model.notice}</span>
   <div class="sai-player" hidden={!has}>
     <audio bind:this={audio} preload="none" hidden onplay={() => playing = true} onpause={() => playing = false}
       onloadedmetadata={() => duration = audio.duration} ontimeupdate={() => time = audio.currentTime}

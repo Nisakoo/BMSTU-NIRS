@@ -1,0 +1,52 @@
+:root {
+  color-scheme: dark;
+  --play-night: #091828;
+  --play-sky: #0d2439;
+  --play-surface: #14283e;
+  --play-raised: #1b334d;
+  --play-divider: #a9bfd326;
+  --play-line: #34536e;
+  --play-ink: #f6f9ff;
+  --play-muted: #a9bfd3;
+  --play-blue: #62d0ff;
+  --play-pink: #ff6db5;
+  --play-yellow: #ffd95a;
+  --play-green: #8ff0b0;
+  --play-violet: #b9a8ff;
+  --play-font: "Trebuchet MS", system-ui, sans-serif;
+  --play-body: system-ui, sans-serif;
+  --play-radius: 20px;
+  --play-modal-shadow: 0 16px 40px #02081470;
+
+  --brand-accent: var(--play-blue);
+}
+
+/* Keep overflow usable without drawing scrollbar tracks. */
+:where(*) {
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+@media (hover: none) {
+  :where(a, button, summary) {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+:where(a, button, input, textarea, summary):focus-visible {
+  outline: 3px solid var(--play-blue);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(*, *::before, *::after) {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}

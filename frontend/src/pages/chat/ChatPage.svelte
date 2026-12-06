@@ -17,6 +17,9 @@
   let dialogId = $derived($store.dialogId);
   let actions = $derived(chat.actions(dialogId ?? ""));
   let sidebar = $state(false);
+  let narrow = $state(false);
+  let historyButton: HTMLButtonElement;
+  let drawerCloseButton = $state<HTMLButtonElement>();
   let settings = $state(false);
   let settingsButton: HTMLButtonElement;
   let reportId = $state<number | null>(null);
@@ -34,30 +37,42 @@
     reportId = null;
     void chat.open(id);
   }
-  onMount(() => { void chat.start(); return chat.destroy; });
+  async function showHistory() {
+    sidebar = true;
+    await tick();
+    drawerCloseButton?.focus();
+  }
+  async function closeHistory() {
+    if (!sidebar) return;
+    sidebar = false;
+    await tick();
+    historyButton.focus();
+  }
+  onMount(() => {
+    const media = window.matchMedia?.("(width < 821px)");
+    const sync = () => {
+      narrow = media?.matches ?? false;
+      if (!narrow) sidebar = false;
+    };
+    sync();
+    media?.addEventListener("change", sync);
+    void chat.start();
+    return () => {
+      media?.removeEventListener("change", sync);
+      chat.destroy();
+    };
+  });
 </script>
 <svelte:window onbeforeunload={chat.destroy} />
 <div class="sai" aria-label="Сервис генерации историй со Смешариками">
-  <Sidebar chat={$store} {locked} open={sidebar} {settings} {openSettings} create={() => { reportId = null; void chat.create(); }}
-    select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} close={() => sidebar = false} />
-  <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть список историй" hidden={!sidebar} onclick={() => sidebar = false}></button>
+  <Sidebar chat={$store} {locked} open={sidebar} {narrow} {settings} {openSettings} bind:drawerCloseButton create={() => { reportId = null; void chat.create(); }}
+    select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} close={closeHistory} />
+  <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть список историй" tabindex="-1" hidden={!sidebar} onclick={closeHistory}></button>
   <PasswordSettings variant="chat" open={settings} onclose={closeSettings} changePassword={chat.changePassword} isUnloading={chat.isUnloading} />
-  <main class="sai-main" aria-label="Чат с ИИ">
-    <div class="sai-stars" aria-hidden="true"></div>
-    <div class="sai-landscape" aria-hidden="true">
-      <svg viewBox="0 0 1200 430" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="saiHillBack" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d5a4c"/><stop offset="1" stop-color="#123b34"/></linearGradient>
-          <linearGradient id="saiHillMid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#246b55"/><stop offset="1" stop-color="#174738"/></linearGradient>
-          <linearGradient id="saiGrass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d7a57"/><stop offset=".62" stop-color="#225e47"/><stop offset="1" stop-color="#153f34"/></linearGradient>
-        </defs>
-        <path d="M0 191 C118 132 224 137 338 189 C451 240 551 170 671 160 C815 149 901 229 1018 196 C1087 176 1143 153 1200 171 L1200 430 L0 430 Z" fill="url(#saiHillBack)"/>
-        <path d="M0 244 C146 183 253 197 384 246 C523 299 609 216 752 211 C899 206 994 279 1200 221 L1200 430 L0 430 Z" fill="url(#saiHillMid)"/>
-        <path d="M0 286 C198 243 340 266 503 301 C667 337 820 275 983 274 C1085 274 1148 289 1200 306 L1200 430 L0 430 Z" fill="url(#saiGrass)"/>
-      </svg>
-    </div>
+  <main class="sai-main" aria-label="Чат с ИИ" inert={settings || (narrow && sidebar)}>
     <header class="sai-chat-head">
-      <button class="sai-history-toggle" id="saiHistoryToggle" type="button" aria-controls="saiSidebar" aria-expanded={sidebar} onclick={() => sidebar = true}>Истории</button>
+      <button class="sai-history-toggle" id="saiHistoryToggle" type="button" aria-label="Мои истории"
+        aria-haspopup="dialog" aria-controls="saiSidebar" aria-expanded={sidebar} bind:this={historyButton} onclick={showHistory}></button>
       <div class="sai-heading">
         <h1 class="sai-title" id="saiTitle" {title}>{title}</h1>
       </div>
@@ -67,6 +82,6 @@
       <Transcript {dialogId} transcriptLoaded={$store.transcriptLoaded} messages={$store.messages} submitting={$store.submitting} processing={$store.processing} greeting={$store.greeting} voice={$store.voice} {actions} {reportId} onreport={id => reportId = id} />
     {/key}
     <div class="sai-notice" role="status" data-kind={$store.notice?.kind}>{$store.notice?.text ?? ""}</div>
-    <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} voice={$store.voice} {settings} chooseVoice={chat.chooseVoice} submit={chat.submit} />
+    <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} welcome={$store.greeting} voice={$store.voice} {settings} chooseVoice={chat.chooseVoice} submit={chat.submit} />
   </main>
 </div>

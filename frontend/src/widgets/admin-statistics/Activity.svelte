@@ -13,7 +13,7 @@
 
 <section class="adm-panel adm-activity-panel" id="activity" aria-labelledby="activityTitle">
   <div class="adm-panel-heading">
-    <div><p class="adm-section-kicker">Динамика</p><h2 id="activityTitle">Активность диалогов</h2></div>
+    <h2 id="activityTitle">Активность диалогов</h2>
   </div>
   <div class="adm-chart" id="adminActivity" aria-hidden="true">
     {#each points as point}

@@ -28,11 +28,13 @@
     }
   }
 </script>
-<span class="sai-feedback-q">Как тебе история?</span>
+<div class="sai-feedback-caption">
+  <span class="sai-feedback-q" class:sai-sr-only={score !== null}>Как тебе история?</span>
+  <span class="sai-feedback-say" class:sai-sr-only={score === null} aria-live="polite">{score ? faces[score - 1][2] : ""}</span>
+</div>
 {#each faces as [image, label], i (image)}
   <button type="button" class="sai-face" class:is-selected={score === i + 1} data-value={i + 1} aria-label={`Оценка ${i+1} из 5: ${label}`}
     aria-pressed={score === i + 1} disabled={$model.pending} onclick={() => choose(i + 1)}>
     <img data-score={i + 1} src={image} alt="" width="72" height="72" /><span class="sai-face-tip">{label}</span>
   </button>
 {/each}
-<span class="sai-feedback-say">{score ? faces[score - 1][2] : ""}</span>

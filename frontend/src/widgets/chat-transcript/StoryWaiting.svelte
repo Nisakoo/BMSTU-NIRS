@@ -16,6 +16,7 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
+  import lovelas from "../../static/characters/black-lovelas.webp";
   let phrase = $state(pickPhrase());
 
   onMount(() => {
@@ -37,7 +38,7 @@
 </script>
 
 <div class="sai-row" data-story-waiting aria-hidden="true">
-  <div class="sai-msg-icon">⭐</div>
+  <img class="sai-msg-icon" src={lovelas} alt="" width="36" height="36" />
   <div class="sai-wait">
     <span class="sai-wait-dots"><i></i><i></i><i></i></span>
     <span class="sai-wait-phrase">{phrase}</span>
@@ -56,7 +57,7 @@
     border-radius: 20px 20px 20px 6px;
     background: rgba(18, 48, 74, .9);
     color: #c9e7f8;
-    font: 600 .88rem/1.45 Inter, system-ui, sans-serif;
+    font: 600 .88rem/1.45 var(--play-body);
   }
   .sai-wait-dots { display: flex; align-items: center; gap: 3px; }
   .sai-wait-dots i {

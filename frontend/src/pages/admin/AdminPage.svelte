@@ -25,9 +25,7 @@
   }
 </script>
 
-<div class="adm-ambient adm-ambient-one" aria-hidden="true"></div>
-<div class="adm-ambient adm-ambient-two" aria-hidden="true"></div>
-<div class="adm-shell">
+<div class="adm-shell" inert={settingsOpen}>
   <aside class="adm-sidebar">
     <div class="adm-brand">
       <BrandMark />
@@ -35,7 +33,7 @@
     </div>
     <Navigation newCount={$model.user ? $reports.newCount : 0} />
     <div class="adm-sidebar-foot">
-      <a class="adm-chat-link" href="/">Пользовательский чат <span aria-hidden="true">↗</span></a>
+      <a class="adm-chat-link" href="/">Открыть чат <span aria-hidden="true">↗</span></a>
       <button class="adm-settings-button" id="adminSettingsButton" type="button" aria-haspopup="dialog" aria-controls="adminSettings"
         aria-expanded={settingsOpen} disabled={!$model.user} bind:this={settingsButton} onclick={() => settingsOpen = true}>
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
@@ -47,23 +45,16 @@
   </aside>
   <main class="adm-main" id="adminDashboard">
     <header class="adm-topbar">
-      <div>
-        <p class="adm-eyebrow">Центр управления</p>
-        <h1 id="adminGreeting">{$model.user ? greetingFor(now()) + ", " + $model.user.login : "Здравствуйте"}</h1>
-        <p class="adm-lead">Следите за активностью аудитории и качеством работы агента.</p>
-      </div>
+      <h1 id="adminGreeting">{$model.user ? greetingFor(now()) + ", " + $model.user.login : "Здравствуйте"}</h1>
     </header>
-    <section class="adm-toolbar" aria-label="Настройки отчёта">
-      <div>
-        <span class="adm-toolbar-label">Период отчёта</span>
-        <strong id="adminPeriodLabel">{$model.period} дней</strong>
-      </div>
-      <div class="adm-periods" role="group" aria-label="Выберите период">
+    <div class="adm-toolbar" role="group" aria-labelledby="adminPeriodLabel">
+      <span class="adm-toolbar-label" id="adminPeriodLabel">Период отчёта</span>
+      <div class="adm-periods">
         {#each PERIODS as period}
           <button type="button" data-period={period} aria-pressed={$model.period === period} disabled={!$model.user || $model.loading} onclick={() => model.load(period)}>{period} дней</button>
         {/each}
       </div>
-    </section>
+    </div>
     <section class="adm-error" id="adminError" role="alert" aria-live="assertive" hidden={!$model.error}>{$model.error}</section>
     <div id="adminContent" hidden={!$model.stats}>
       {#if $model.stats}
