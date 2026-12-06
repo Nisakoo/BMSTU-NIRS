@@ -55,6 +55,75 @@ def _unavailable_on_failure() -> Iterator[None]:
         raise DialogStoreUnavailableError from error
 
 
+async def append_dialog_messages(
+    connection: AsyncConnection,
+    dialog_id: UUID,
+    messages_to_add: Sequence[Message],
+    *,
+    run_id: UUID | None = None,
+) -> tuple[int, ...]:
+    """Append messages using the caller’s PostgreSQL transaction."""
+    if run_id is not None and (
+        not messages_to_add or messages_to_add[-1].role is not MessageRole.ASSISTANT
+    ):
+        raise ValueError("A completed run requires an assistant answer.")
+    title = next(
+        (
+            dialog_title(item.content)
+            for item in messages_to_add
+            if item.role is MessageRole.USER
+        ),
+        None,
+    )
+    # The row lock serialises appends, so positions never collide.
+    locked = await connection.execute(
+        select(dialogs.c.id).where(dialogs.c.id == dialog_id).with_for_update()
+    )
+    if locked.first() is None:
+        raise DialogNotFoundError(dialog_id)
+    last_position = await connection.scalar(
+        select(func.coalesce(func.max(messages.c.position), -1)).where(
+            messages.c.dialog_id == dialog_id
+        )
+    )
+    ids: tuple[int, ...] = ()
+    if messages_to_add:
+        inserted = await connection.execute(
+            insert(messages).returning(messages.c.id, sort_by_parameter_order=True),
+            [
+                {
+                    "dialog_id": dialog_id,
+                    "position": last_position + offset,
+                    "role": item.role.value,
+                    "content": item.content,
+                }
+                for offset, item in enumerate(messages_to_add, start=1)
+            ],
+        )
+        ids = tuple(inserted.scalars().all())
+    await connection.execute(
+        update(dialogs)
+        .where(dialogs.c.id == dialog_id)
+        .values(
+            updated_at=func.now(),
+            title=func.coalesce(dialogs.c.title, title),
+        )
+    )
+    if run_id is not None:
+        completed = await connection.execute(
+            update(dialog_runs)
+            .where(
+                dialog_runs.c.dialog_id == dialog_id,
+                dialog_runs.c.run_id == run_id,
+                dialog_runs.c.status == RunStatus.RUNNING,
+            )
+            .values(status=RunStatus.COMPLETED, message_id=ids[-1])
+        )
+        if completed.rowcount == 0:
+            raise DialogNotFoundError(dialog_id)
+    return ids
+
+
 class PostgresHistoryStore(HistoryStore):
     """Dialogs and their user/assistant messages in PostgreSQL."""
 
@@ -126,71 +195,11 @@ class PostgresHistoryStore(HistoryStore):
         *,
         run_id: UUID | None = None,
     ) -> tuple[int, ...]:
-        if run_id is not None and (
-            not messages_to_add or messages_to_add[-1].role is not MessageRole.ASSISTANT
-        ):
-            raise ValueError("A completed run requires an assistant answer.")
-        title = next(
-            (
-                dialog_title(item.content)
-                for item in messages_to_add
-                if item.role is MessageRole.USER
-            ),
-            None,
-        )
         with _unavailable_on_failure():
             async with self._engine.begin() as connection:
-                # The row lock serialises appends, so positions never collide.
-                locked = await connection.execute(
-                    select(dialogs.c.id)
-                    .where(dialogs.c.id == dialog_id)
-                    .with_for_update()
+                return await append_dialog_messages(
+                    connection, dialog_id, messages_to_add, run_id=run_id
                 )
-                if locked.first() is None:
-                    raise DialogNotFoundError(dialog_id)
-                last_position = await connection.scalar(
-                    select(func.coalesce(func.max(messages.c.position), -1)).where(
-                        messages.c.dialog_id == dialog_id
-                    )
-                )
-                ids: tuple[int, ...] = ()
-                if messages_to_add:
-                    inserted = await connection.execute(
-                        insert(messages).returning(
-                            messages.c.id, sort_by_parameter_order=True
-                        ),
-                        [
-                            {
-                                "dialog_id": dialog_id,
-                                "position": last_position + offset,
-                                "role": item.role.value,
-                                "content": item.content,
-                            }
-                            for offset, item in enumerate(messages_to_add, start=1)
-                        ],
-                    )
-                    ids = tuple(inserted.scalars().all())
-                await connection.execute(
-                    update(dialogs)
-                    .where(dialogs.c.id == dialog_id)
-                    .values(
-                        updated_at=func.now(),
-                        title=func.coalesce(dialogs.c.title, title),
-                    )
-                )
-                if run_id is not None:
-                    completed = await connection.execute(
-                        update(dialog_runs)
-                        .where(
-                            dialog_runs.c.dialog_id == dialog_id,
-                            dialog_runs.c.run_id == run_id,
-                            dialog_runs.c.status == RunStatus.RUNNING,
-                        )
-                        .values(status=RunStatus.COMPLETED, message_id=ids[-1])
-                    )
-                    if completed.rowcount == 0:
-                        raise DialogNotFoundError(dialog_id)
-        return ids
 
     async def create_run(self, owner_id: UUID, dialog_id: UUID, run_id: UUID) -> bool:
         with _unavailable_on_failure():

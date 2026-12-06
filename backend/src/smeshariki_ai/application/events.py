@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from smeshariki_ai.stories.models import TurnDetails
+
 
 class DialogEventType(StrEnum):
     MESSAGE_START = "message_start"
@@ -25,6 +27,7 @@ class DialogEvent(BaseModel):
     message: str | None = None
     # Id of the saved assistant answer, sent with message_end.
     message_id: int | None = None
+    turn: TurnDetails | None = None
 
 
 class DialogSubscription(Protocol):

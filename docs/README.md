@@ -22,6 +22,7 @@
 ## Тематические страницы
 
 - [Архитектурные решения](./adr/README.md) — принятые решения и форматы ADR.
+- [Артефакты сказок](./stories.md) — версии, библиотека, полка и HTTP/SSE-контракт.
 - [Агент](./agent.md) — `Agent`, `LLMProvider`, инструменты, `ToolRegistry` и
   ограничения agent loop.
 - [Диалоги и HTTP API](./dialogs.md) — `AgentService`, `DialogEventBroker`,

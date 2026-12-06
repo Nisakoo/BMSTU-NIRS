@@ -27,6 +27,7 @@ from smeshariki_ai.db import (
     create_engine,
 )
 from smeshariki_ai.db.audio import PostgresAudioCleanupQueue
+from smeshariki_ai.db.stories import PostgresStoryStore
 from smeshariki_ai.dialogs import HistoryStore, InMemoryHistoryStore
 from smeshariki_ai.observability import configure_logging
 from smeshariki_ai.rag.lookup import KnowledgeLookup
@@ -53,6 +54,7 @@ from smeshariki_ai.speech.objects import AudioObjectStore
 from smeshariki_ai.speech.provider import SpeechProvider
 from smeshariki_ai.speech.service import NarratorSpeechService
 from smeshariki_ai.speech.silero import SileroSpeechProvider
+from smeshariki_ai.stories.store import StoryStore
 
 
 def build_agent_service(
@@ -65,6 +67,7 @@ def build_agent_service(
     lore_analyzer: TextAnalyzer | None = None,
     lore_dense: DenseSearcher | None = None,
     event_broker: DialogEventBroker | None = None,
+    stories: StoryStore | None = None,
 ) -> AgentService:
     provider = LiteLLMProvider(config.llm) if llm_provider is None else llm_provider
     reader = knowledge_reader or InMemoryKnowledgeStore()
@@ -112,6 +115,7 @@ def build_agent_service(
         event_broker=event_broker
         if event_broker is not None
         else InMemoryDialogEventBroker(),
+        stories=stories,
     )
 
 
@@ -128,6 +132,7 @@ def create_application(
     on_shutdown = []
     admin_stats = None
     admin_reports = None
+    stories = None
     audio_store = None
     audio_cleanup_queue = None
     knowledge_reader: KnowledgeReader | None = None
@@ -145,6 +150,7 @@ def create_application(
         history_store: HistoryStore = PostgresHistoryStore(engine)
         audio_store = PostgresMessageAudioStore(engine)
         audio_cleanup_queue = PostgresAudioCleanupQueue(engine)
+        stories = PostgresStoryStore(engine)
         knowledge_reader = PostgresKnowledgeStore(engine)
         lore_index = PostgresBm25Index(engine)
         lore_analyzer = MorphAnalyzer()
@@ -192,6 +198,7 @@ def create_application(
         lore_analyzer=lore_analyzer,
         lore_dense=lore_dense,
         event_broker=event_broker,
+        stories=stories,
     )
     return create_app(
         agent_service,
@@ -200,5 +207,6 @@ def create_application(
         admin_stats=admin_stats,
         admin_reports=admin_reports,
         speech_service=speech_service,
+        stories=stories,
         on_shutdown=on_shutdown,
     )

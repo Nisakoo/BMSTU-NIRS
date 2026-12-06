@@ -24,6 +24,7 @@ from smeshariki_ai.dialogs import (
     ReportState,
     RunStatus,
 )
+from smeshariki_ai.stories.models import Clarification, VersionRef
 
 RequestText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -43,6 +44,7 @@ class StartDialogResponse(ApiModel):
 
 class SubmitMessageRequest(ApiModel):
     request: RequestText
+    reply_to_version_id: UUID | None = None
     # Optional, but an explicit null is rejected like any unsupported value.
     reading_minutes: ReadingMinutes = None  # type: ignore[assignment]
 
@@ -51,6 +53,10 @@ class DialogRunResponse(ApiModel):
     run_id: UUID
     status: RunStatus
     message_id: int | None
+
+
+class ChooseStoryRequest(ApiModel):
+    version_id: UUID
 
 
 class DialogSummaryResponse(ApiModel):
@@ -76,6 +82,8 @@ class DialogMessageResponse(ApiModel):
     reported: bool
     report: ReportState | None
     audio_voices: list[str] = Field(default_factory=list)
+    artifact: VersionRef | None = None
+    clarification: Clarification | None = None
 
 
 class DialogMessagesResponse(ApiModel):

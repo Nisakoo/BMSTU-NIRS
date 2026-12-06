@@ -21,7 +21,7 @@ from fastapi import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from smeshariki_ai.admin import AdminReportsService, AdminStatsService
 from smeshariki_ai.agent import UserRequest
@@ -34,6 +34,7 @@ from smeshariki_ai.api.auth import (
 )
 from smeshariki_ai.api.schemas import (
     AudioRequest,
+    ChooseStoryRequest,
     DbIdPath,
     DialogListResponse,
     DialogMessageResponse,
@@ -50,6 +51,7 @@ from smeshariki_ai.api.schemas import (
     SubmitMessageRequest,
 )
 from smeshariki_ai.api.security import ForbiddenOriginMiddleware, has_json_body
+from smeshariki_ai.api.stories import story_routes
 from smeshariki_ai.application import (
     AgentService,
     AgentServiceUnavailableError,
@@ -77,7 +79,10 @@ from smeshariki_ai.speech.errors import (
 )
 from smeshariki_ai.speech.models import SpeechStatus
 from smeshariki_ai.speech.service import NarratorSpeechService
+from smeshariki_ai.stories.models import StoryNotFoundError, TurnDetails
+from smeshariki_ai.stories.store import StoryStore
 
+_turn_adapter = TypeAdapter(TurnDetails)
 logger = logging.getLogger(__name__)
 
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -96,6 +101,7 @@ def create_app(
     admin_stats: AdminStatsService | None = None,
     admin_reports: AdminReportsService | None = None,
     speech_service: NarratorSpeechService | None = None,
+    stories: StoryStore | None = None,
     on_shutdown: Sequence[Callable[[], Awaitable[None]]] = (),
 ) -> FastAPI:
     if heartbeat_seconds <= 0:
@@ -131,6 +137,9 @@ def create_app(
 
     # Authentication runs before path and body validation, so guests get 401.
     router = APIRouter(prefix="/api/v1", dependencies=[Depends(current_user)])
+
+    if stories is not None:
+        router.include_router(story_routes(stories))
 
     @router.post(
         "/dialogs",
@@ -175,6 +184,7 @@ def create_app(
     @router.get(
         "/dialogs/{dialog_id}/messages",
         response_model=DialogMessagesResponse,
+        response_model_exclude_unset=True,
     )
     async def dialog_messages(
         user: CurrentUser, dialog_id: UUID
@@ -204,6 +214,7 @@ def create_app(
                     reported=item.reported,
                     report=item.report,
                     audio_voices=sorted(audio_voices.get(item.id, ())),
+                    **_turn_fields(item.turn),
                 )
                 for item in transcript.messages
             ],
@@ -213,6 +224,16 @@ def create_app(
         "/dialogs/{dialog_id}/messages",
         status_code=status.HTTP_202_ACCEPTED,
         response_class=Response,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": SubmitMessageRequest.model_json_schema()
+                    }
+                },
+            }
+        },
     )
     async def submit_message(
         user: CurrentUser,
@@ -225,7 +246,11 @@ def create_app(
             accepted = await agent_service.submit(
                 user.id,
                 dialog_id,
-                UserRequest(content=body.request, reading_minutes=body.reading_minutes),
+                UserRequest(
+                    content=body.request,
+                    reading_minutes=body.reading_minutes,
+                    reply_to_version_id=body.reply_to_version_id,
+                ),
                 run_id=run_id,
             )
 
@@ -242,6 +267,34 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         return DialogRunResponse(
             run_id=run.run_id, status=run.status, message_id=run.message_id
+        )
+
+    @router.post(
+        "/dialogs/{dialog_id}/clarifications/{clarification_id}",
+        status_code=status.HTTP_202_ACCEPTED,
+        response_class=Response,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": ChooseStoryRequest.model_json_schema()
+                    }
+                },
+            }
+        },
+    )
+    async def choose_story(
+        user: CurrentUser, dialog_id: UUID, clarification_id: DbIdPath, request: Request
+    ) -> Response:
+        body = await _read_body(request, ChooseStoryRequest)
+        with _dialog_errors():
+            accepted = await agent_service.choose_story(
+                user.id, dialog_id, clarification_id, body.version_id
+            )
+        return Response(
+            status_code=status.HTTP_202_ACCEPTED,
+            headers={"X-Run-ID": str(accepted)} if accepted is not None else None,
         )
 
     @router.post(
@@ -467,6 +520,8 @@ def _dialog_errors() -> Iterator[None]:
     # A foreign dialog is reported exactly like a missing one.
     try:
         yield
+    except StoryNotFoundError as error:
+        raise HTTPException(404, "Story resource not found.") from error
     except MessageNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -558,7 +613,7 @@ async def _read_optional_body[Body: BaseModel](
 
 
 def _format_dialog_event(event: DialogEvent) -> str:
-    data: dict[str, str | int]
+    data: dict[str, object]
     if event.type is DialogEventType.MESSAGE_DELTA:
         assert event.delta is not None
         data = {"delta": event.delta}
@@ -567,7 +622,9 @@ def _format_dialog_event(event: DialogEvent) -> str:
         assert event.message is not None
         data = {"code": event.code, "message": event.message}
     elif event.type is DialogEventType.MESSAGE_END and event.message_id is not None:
-        data = {"message_id": event.message_id}
+        data = {"message_id": event.message_id, **_turn_fields(event.turn)}
+        if event.message is not None:
+            data["message"] = event.message
     else:
         data = {}
     if event.run_id is not None:
@@ -577,8 +634,16 @@ def _format_dialog_event(event: DialogEvent) -> str:
     return _format_sse(event.type.value, data, event_id=event.stream_id)
 
 
+def _turn_fields(turn: TurnDetails | None) -> dict[str, object]:
+    return (
+        {}
+        if turn is None
+        else _turn_adapter.dump_python(turn, mode="json", exclude_none=True)
+    )
+
+
 def _format_sse(
-    event: str, data: dict[str, str | int], *, event_id: str | None = None
+    event: str, data: dict[str, object], *, event_id: str | None = None
 ) -> str:
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     prefix = f"id: {event_id}\n" if event_id is not None else ""

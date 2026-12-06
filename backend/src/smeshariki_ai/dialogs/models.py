@@ -4,6 +4,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from smeshariki_ai.agent import MessageRole
+from smeshariki_ai.stories.models import TurnDetails
 
 # Long enough for a whole request; the page cuts it to the available width.
 TITLE_MAX_LENGTH = 200
@@ -66,6 +67,7 @@ class StoredMessage:
     created_at: datetime
     feedback: int | None = None
     report: ReportState | None = None
+    turn: TurnDetails | None = None
 
     @property
     def reported(self) -> bool:

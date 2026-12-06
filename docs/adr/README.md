@@ -22,6 +22,7 @@ cite relevant code, documentation, and SDD artifacts.
 - [003 — Optional backend image dependencies](003-optional-backend-dependencies.md) (Y-statement)
 - [004 — Transactional cleanup of audio objects](004-transactional-audio-cleanup.md) (Y-statement)
 - [005 — Recoverable delivery of dialog replies](005-redis-dialog-delivery.md) (MADR)
+- [006 — Жизненный цикл сказки и связь с чатом](006-story-artifact-lifecycle.md) (MADR)
 
 ## MADR template
 

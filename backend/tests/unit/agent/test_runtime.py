@@ -19,12 +19,13 @@ from smeshariki_ai.agent.models import (
     LLMTextDelta,
     Message,
     MessageRole,
+    StoryIntent,
     ToolCall,
     ToolDefinition,
     UserRequest,
 )
 from smeshariki_ai.agent.providers import LLMProvider, LLMStreamEvent
-from smeshariki_ai.agent.runtime import Agent
+from smeshariki_ai.agent.runtime import Agent, AgentStreamEvent
 from smeshariki_ai.agent.tools import Tool, ToolRegistry
 
 
@@ -123,7 +124,7 @@ async def collect_agent_events(
     agent: Agent,
     history: Sequence[Message],
     request: UserRequest,
-) -> list[AgentTextDelta | AgentResponse]:
+) -> list[AgentStreamEvent]:
     return [event async for event in agent.run(history, request)]
 
 
@@ -649,3 +650,42 @@ async def test_no_reading_time_adds_no_length_message() -> None:
 def test_reading_time_accepts_only_supported_values(minutes: int) -> None:
     with pytest.raises(ValueError):
         UserRequest(content="Крош", reading_minutes=minutes)
+
+
+async def test_story_action_routes_a_document_without_streaming_it_as_chat() -> None:
+    provider = ScriptedLLMProvider(
+        [
+            LLMResponse(
+                tool_calls=(
+                    ToolCall(
+                        id="new-story",
+                        name="story_action",
+                        arguments={"action": "create", "title": "Звезда"},
+                    ),
+                )
+            ),
+            LLMResponse(content="Однажды на поляну упала звезда."),
+            LLMResponse(content="Герои решили ей помочь."),
+        ]
+    )
+    agent = make_agent(provider)
+
+    request = UserRequest(content="Придумай сказку", story_options=())
+    intent = await collect_agent_events(agent, (), request)
+    assert intent == [StoryIntent(action="create", title="Звезда")]
+    assert "story_action" in {tool.name for tool in provider.calls[0][1]}
+
+    generated = await collect_agent_events(
+        agent, (), request.model_copy(update={"generate_story": True})
+    )
+    assert generated[-1] == AgentResponse(content="Однажды на поляну упала звезда.")
+    assert "story_action" not in {tool.name for tool in provider.calls[1][1]}
+    assert "Markdown" in provider.calls[1][0][0].content
+
+    conversation = await collect_agent_events(
+        agent, (), UserRequest(content="Почему?", story_options=())
+    )
+    assert conversation == [
+        AgentTextDelta(content="Герои решили ей помочь."),
+        AgentResponse(content="Герои решили ей помочь."),
+    ]

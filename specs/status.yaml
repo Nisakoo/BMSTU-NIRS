@@ -185,3 +185,7 @@ specs:
       status: done
     - name: redis-dialog-streams
       status: done
+    - name: story-artifacts
+      status: done
+    - name: story-markdown
+      status: done
