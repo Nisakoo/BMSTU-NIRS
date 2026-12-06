@@ -37,6 +37,11 @@ SSE-подключение имеет собственный `request_id`; св�
 вызов инструмента — `tool_call_id` из ответа модели. Идентификаторы служат
 для поиска событий, а не для аутентификации.
 
+`dialog.stream.publish_failed` и `dialog.stream.read_failed` отмечают сбои
+доставки через Redis с `dialog_id`. `dialog.run.status_unavailable` означает,
+что бэкенд не смог обновить состояние запуска в PostgreSQL. Ни одно из этих
+событий не включает содержимое запроса, ответа или потокового фрагмента.
+
 ## События аутентификации
 
 `smeshariki_ai.auth.service` пишет `auth.user.registered`,

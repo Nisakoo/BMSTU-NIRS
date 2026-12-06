@@ -48,8 +48,8 @@ class FakeEventSource {
     this.listeners.set(type, listener);
   }
 
-  emit(type, data = {}) {
-    this.listeners.get(type)?.({ data: JSON.stringify(data) });
+  emit(type, data = {}, lastEventId = "") {
+    this.listeners.get(type)?.({ data: JSON.stringify(data), lastEventId });
     flushSync();
   }
 
@@ -96,6 +96,7 @@ async function setup(submitResponse, {
   listStatuses = [200],
   dialogs = [],
   transcripts = {},
+  runResponse,
   feedbackStatuses = [204],
   deleteStatuses = [204],
   reportStatuses = [201],
@@ -122,6 +123,7 @@ async function setup(submitResponse, {
   let createCalls = 0;
   const authRequests = [];
   const historyRequests = [];
+  const runRequests = [];
   const feedbackRequests = [];
   const deleteRequests = [];
   const reportRequests = [];
@@ -243,6 +245,10 @@ async function setup(submitResponse, {
       const body = typeof dialogs === "function" ? dialogs() : dialogs;
       return { status, json: async () => ({ dialogs: body }) };
     }
+    if (runResponse && args[0].includes("/runs/")) {
+      runRequests.push(args[0]);
+      return runResponse(args[0].split("/").at(-1));
+    }
     if (args[0].endsWith("/messages") && args.length === 1) {
       historyRequests.push(args[0]);
       const id = decodeURIComponent(args[0].split("/")[4]);
@@ -302,6 +308,7 @@ async function setup(submitResponse, {
     title: get("#saiTitle"),
     historyItems: () => all("#saiHistory li > :first-child"),
     historyRequests,
+    runRequests,
     feedbackRequests,
     deleteRequests,
     reportRequests,
@@ -441,6 +448,178 @@ test("accepted request keeps the form locked until message_end", async () => {
   ui.source.emit("message_delta", { delta: "Ответ" });
   ui.source.emit("message_end");
   assert.deepEqual(ui.bubbles().map(bubble => bubble.textContent), ["История", "Ответ"]);
+  assert.equal(ui.send.disabled, false);
+});
+
+test("after losing SSE events a tracked run restores the complete answer without a repost", async () => {
+  const response = deferred();
+  const dialog = "817e3ada-46e0-4940-885c-39d6ae938f24";
+  let state = "running";
+  const ui = await setup(response, {
+    createdId: dialog,
+    runResponse: runId => ({
+      status: 200,
+      json: async () => ({ run_id: runId, status: state, message_id: state === "completed" ? 2 : null }),
+    }),
+    transcripts: { [dialog]: transcript("История", [
+      { id: 1, role: "user", content: "История", created_at: "x", feedback: null },
+      { id: 2, role: "assistant", content: "Начало и конец", created_at: "x", feedback: null },
+    ]) },
+  });
+  input(ui.prompt, "История");
+  const submission = fire(ui.form, "submit");
+  const runId = ui.requests.at(-1)[1].headers["X-Run-ID"];
+  assert.match(runId, /^[\da-f-]{36}$/);
+  response.resolve({ status: 202, headers: new Headers({ "X-Run-ID": runId }) });
+  await submission;
+
+  ui.source.emit("message_start", { run_id: runId }, "10-0");
+  ui.source.emit("message_delta", { run_id: runId, delta_index: 1, delta: "Начало" }, "10-1");
+  ui.source.emit("message_delta", { run_id: runId, delta_index: 1, delta: "Начало" }, "10-1");
+  ui.source.emit("message_delta", { run_id: runId, delta_index: 3, delta: "конец" }, "10-3");
+  assert.equal(ui.bubbles().at(-1).textContent, "Начало");
+
+  ui.source.readyState = 0;
+  ui.source.fail();
+  await settle();
+  assert.ok(ui.runRequests.length > 0);
+  assert.equal(ui.send.disabled, true);
+
+  ui.source.emit("ready");
+  await settle();
+  ui.source.emit("resync");
+  await settle();
+  state = "completed";
+  await ui.runNextTimer();
+  assert.deepEqual(ui.bubbles().map(item => item.textContent), ["История", "Начало и конец"]);
+  assert.equal(ui.send.disabled, false);
+  ui.source.emit("message_delta", { run_id: runId, delta_index: 2, delta: " и " }, "10-2");
+  ui.source.emit("message_end", { run_id: runId, message_id: 2 }, "10-4");
+  assert.deepEqual(ui.bubbles().map(item => item.textContent), ["История", "Начало и конец"]);
+  assert.equal(ui.requests.filter(([url]) => url.endsWith("/messages")).length, 1);
+});
+
+test("reload shows the submitted prompt and replays the answer while the run is still active", async () => {
+  const dialog = "817e3ada-46e0-4940-885c-39d6ae938f24";
+  const history = [
+    { id: 1, role: "user", content: "Первая история", created_at: "x", feedback: null },
+    { id: 2, role: "assistant", content: "Первый ответ", created_at: "x", feedback: null },
+  ];
+  const response = deferred();
+  const initial = await setup(response, {
+    initSession: () => sessionStorage.setItem("smeshariki.dialog.user-1", dialog),
+    transcripts: { [dialog]: transcript("Первая история", history) },
+  });
+  input(initial.prompt, "Продолжение");
+  const submission = fire(initial.form, "submit");
+  const runId = initial.requests.at(-1)[1].headers["X-Run-ID"];
+  response.resolve({ status: 202, headers: new Headers({ "X-Run-ID": runId }) });
+  await submission;
+  initial.source.emit("message_start", { run_id: runId }, "10-0");
+  initial.source.emit("message_delta", { run_id: runId, delta_index: 1, delta: "Начало" }, "10-1");
+  await fire(initial.window, "beforeunload");
+
+  let finished = false;
+  const snapshot = deferred();
+  const finalStatus = deferred();
+  const loaded = await setup(deferred(), {
+    preserveSession: true,
+    runResponse: requestedId => finished ? finalStatus.promise : ({
+      status: 200,
+      json: async () => ({ run_id: requestedId, status: "running", message_id: null }),
+    }),
+    transcripts: { [dialog]: () => finished ? transcript("Первая история", [...history,
+      { id: 3, role: "user", content: "Продолжение", created_at: "x", feedback: null },
+      { id: 4, role: "assistant", content: "Начало и конец", created_at: "x", feedback: null },
+    ]) : snapshot.promise },
+  });
+  const bubbles = () => loaded.bubbles().map(item => item.textContent);
+  const waiting = () => loaded.messages.querySelector("[data-story-waiting]");
+  assert.deepEqual(bubbles(), ["Продолжение"]);
+  assert.ok(waiting());
+  assert.match(loaded.source.url, /\?after=0-0$/);
+
+  loaded.source.emit("message_delta", { run_id: "other-run", delta_index: 1, delta: "Чужой запуск" }, "9-1");
+  loaded.source.emit("message_start", { run_id: runId }, "10-0");
+  loaded.source.emit("message_delta", { run_id: runId, delta_index: 1, delta: "Начало" }, "10-1");
+  loaded.source.emit("message_delta", { run_id: runId, delta_index: 1, delta: "Начало" }, "10-1");
+  assert.deepEqual(bubbles(), ["Продолжение", "Начало"]);
+  assert.equal(waiting(), null);
+
+  snapshot.resolve(transcript("Первая история", history));
+  await settle();
+  assert.deepEqual(bubbles(), ["Первая история", "Первый ответ", "Продолжение", "Начало"]);
+  assert.equal(loaded.send.disabled, true);
+  input(loaded.prompt, "Следующая идея");
+  assert.equal(JSON.parse(sessionStorage.getItem("smeshariki.turn.user-1")).request, "Продолжение");
+  loaded.source.emit("message_delta", { run_id: runId, delta_index: 2, delta: " и " }, "10-2");
+  assert.equal(bubbles().at(-1), "Начало и ");
+
+  finished = true;
+  loaded.source.emit("ready");
+  await settle();
+  assert.deepEqual(bubbles(), ["Первая история", "Первый ответ", "Продолжение", "Начало и "]);
+  loaded.source.emit("message_end", { run_id: runId, message_id: 4 }, "10-3");
+  finalStatus.resolve({ status: 200, json: async () => ({ run_id: runId, status: "completed", message_id: 4 }) });
+  await settle();
+  assert.deepEqual(bubbles(), ["Первая история", "Первый ответ", "Продолжение", "Начало и конец"]);
+  assert.equal(loaded.requests.length, 0);
+  assert.equal(loaded.send.disabled, false);
+  assert.equal(loaded.prompt.value, "Следующая идея");
+  assert.equal(sessionStorage.getItem("smeshariki.turn.user-1"), null);
+});
+
+test("reload before the POST response keeps the client run id until history is saved", async () => {
+  const dialog = "817e3ada-46e0-4940-885c-39d6ae938f24";
+  const initial = await setup(deferred(), { createdId: dialog });
+  input(initial.prompt, "История");
+  await fire(initial.form, "submit");
+  const runId = initial.requests.at(-1)[1].headers["X-Run-ID"];
+  assert.equal(JSON.parse(sessionStorage.getItem("smeshariki.turn.user-1")).runId, runId);
+  await fire(initial.window, "beforeunload");
+
+  let status = "unaccepted";
+  const loaded = await setup(deferred(), {
+    preserveSession: true,
+    runResponse: requestedId => ({
+      status: status === "unaccepted" ? 404 : 200,
+      json: async () => ({ run_id: requestedId, status, message_id: status === "completed" ? 2 : null }),
+    }),
+    transcripts: { [dialog]: () => transcript("История", status === "completed" ? [
+      { id: 1, role: "user", content: "История", created_at: "x", feedback: null },
+      { id: 2, role: "assistant", content: "Завершённый ответ", created_at: "x", feedback: null },
+    ] : []) },
+  });
+  assert.equal(loaded.send.disabled, true);
+  assert.ok(loaded.runRequests[0].endsWith(`/runs/${runId}`));
+  assert.equal(loaded.bubbles().length, 0);
+  status = "running";
+  await loaded.runNextTimer();
+  assert.deepEqual(loaded.bubbles().map(item => item.textContent), ["История"]);
+  assert.equal(loaded.send.disabled, true);
+  status = "completed";
+  await loaded.runNextTimer();
+  assert.deepEqual(loaded.bubbles().map(item => item.textContent), ["История", "Завершённый ответ"]);
+  assert.equal(loaded.requests.length, 0);
+  assert.equal(loaded.send.disabled, false);
+});
+
+test("reload recognises an interrupted confirmed run even after the tab deadline", async () => {
+  const dialog = "817e3ada-46e0-4940-885c-39d6ae938f24";
+  const runId = "773bb805-e665-440a-b531-9dbdf592a6a0";
+  const ui = await setup(deferred(), {
+    initSession: () => {
+      sessionStorage.setItem("smeshariki.dialog.user-1", dialog);
+      sessionStorage.setItem("smeshariki.turn.user-1", JSON.stringify({
+        dialogId: dialog, runId, confirmed: true, lastAnswer: null, expiresAt: Date.now() - 1000,
+      }));
+    },
+    runResponse: id => ({ status: 200, json: async () => ({ run_id: id, status: "interrupted", message_id: null }) }),
+    transcripts: { [dialog]: transcript(null, []) },
+  });
+  assert.ok(ui.runRequests[0].endsWith(`/runs/${runId}`));
+  assert.match(ui.notice.textContent, /Генерация прервана/);
+  assert.equal(ui.requests.length, 0);
   assert.equal(ui.send.disabled, false);
 });
 

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -11,8 +13,32 @@ const proxy = {
   },
 };
 
+const serviceWorker = {
+  name: "smeshariki-service-worker",
+  apply: "build",
+  generateBundle: {
+    order: "post",
+    handler(_options, bundle) {
+      const revision = createHash("sha256");
+      for (const fileName of Object.keys(bundle).sort()) {
+        const file = bundle[fileName];
+        revision.update(fileName);
+        revision.update(file.type === "chunk" ? file.code : file.source);
+      }
+
+      const offlinePage = readFileSync(new URL("./src/app/pwa/offline.html", import.meta.url), "utf8");
+      const worker = readFileSync(new URL("./src/app/pwa/service-worker.js", import.meta.url), "utf8");
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source: `// Build ${revision.digest("hex")}\nconst offlinePage = ${JSON.stringify(offlinePage)};\n${worker}`,
+      });
+    },
+  },
+};
+
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), serviceWorker],
   root: fileURLToPath(new URL("./src/html/", import.meta.url)),
   resolve: {
     alias: { "/src": fileURLToPath(new URL("./src", import.meta.url)) },

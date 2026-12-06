@@ -10,12 +10,16 @@ class DialogEventType(StrEnum):
     MESSAGE_DELTA = "message_delta"
     MESSAGE_END = "message_end"
     MESSAGE_ERROR = "message_error"
+    RESYNC = "resync"
 
 
 class DialogEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     type: DialogEventType
+    run_id: UUID | None = None
+    stream_id: str | None = None
+    delta_index: int | None = None
     delta: str | None = None
     code: str | None = None
     message: str | None = None

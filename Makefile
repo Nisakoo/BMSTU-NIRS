@@ -2,13 +2,18 @@ SHELL := /bin/sh
 
 COMPOSE_FILE := docker/compose.yaml
 ENV_FILE := docker/.env
-COMPOSE := docker compose $(if $(wildcard $(ENV_FILE)),--env-file "$(ENV_FILE)") -f "$(COMPOSE_FILE)"
+COMPOSE_BASE := docker compose $(if $(wildcard $(ENV_FILE)),--env-file "$(ENV_FILE)") -f "$(COMPOSE_FILE)"
+DEV_COMPOSE := $(COMPOSE_BASE) -p smeshariki-ai-dev -f docker/compose.dev.yaml
+COMPOSE := $(if $(filter 1,$(DEV)),$(DEV_COMPOSE),$(COMPOSE_BASE))
 
-.PHONY: help run migrate create-admin frontend test lint format
+.PHONY: help run deploy dev dev-stop migrate create-admin frontend test lint format
 
 help:
 	@echo "Available commands:"
 	@echo "  make run     Build and run the full application with Docker Compose"
+	@echo "  make deploy  Build and start the public HTTPS deployment"
+	@echo "  make dev     Start the local backend and Vite with live reload"
+	@echo "  make dev-stop Stop the local development containers"
 	@echo "  make migrate Apply database migrations with Docker Compose"
 	@echo "  make create-admin LOGIN=<login> Create an administrator account"
 	@echo "  make knowledge-check DIR=<path> Check a knowledge package"
@@ -31,7 +36,10 @@ help:
 	@echo "  make lint    Check frontend types and backend code"
 	@echo "  make format  Fix and format backend code with Ruff"
 
-run:
+run deploy: COMPOSE := $(COMPOSE_BASE)
+dev: COMPOSE := $(DEV_COMPOSE)
+
+run deploy dev:
 	@test -f "$(COMPOSE_FILE)" || { \
 		echo "Error: $(COMPOSE_FILE) is not configured yet." >&2; \
 		exit 1; \
@@ -42,7 +50,18 @@ run:
 	if feature_enabled "$$speech_enabled"; then \
 		set -- -f "$(dir $(COMPOSE_FILE))compose.speech.yaml"; \
 	fi; \
+	if [ "$@" = deploy ]; then \
+		exec $(COMPOSE) -f "$(dir $(COMPOSE_FILE))compose.production.yaml" "$$@" up --build --remove-orphans --wait; \
+	fi; \
+	if [ "$@" = dev ]; then \
+		$(COMPOSE) "$$@" up --build --remove-orphans --wait backend || exit $$?; \
+		backend_address=$$($(COMPOSE) "$$@" port backend 8000) || exit $$?; \
+		BACKEND_URL="http://$$backend_address" exec npm --prefix frontend run dev; \
+	fi; \
 	exec $(COMPOSE) "$$@" up --build --remove-orphans
+
+dev-stop:
+	@$(DEV_COMPOSE) down --remove-orphans
 
 migrate:
 	@$(COMPOSE) build backend

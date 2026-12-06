@@ -360,7 +360,9 @@ class PostgresDenseIndex:
         self._engine = engine
         self._provider = provider
 
-    async def search(self, query: str, limit: int) -> tuple[LoreHit, ...]:
+    async def search(
+        self, query: str, limit: int, *, tags: Sequence[str] = ()
+    ) -> tuple[LoreHit, ...]:
         if limit <= 0:
             return ()
         vector = _vector_literal(await self._provider.embed_query(query))
@@ -377,10 +379,11 @@ class PostgresDenseIndex:
             JOIN rag_lore_chunks c ON c.id = e.chunk_id
             JOIN rag_lore_documents d ON d.id = c.document_id
             WHERE e.model = :model
+              AND (cardinality(:tags) = 0 OR d.tags && :tags)
             ORDER BY e.embedding <=> CAST(:vector AS vector)
             LIMIT :limit
             """
-        )
+        ).bindparams(bindparam("tags", type_=ARRAY(Text)))
         with _translate_errors():
             async with self._engine.connect() as connection:
                 rows = (
@@ -390,6 +393,7 @@ class PostgresDenseIndex:
                             "vector": vector,
                             "model": self._provider.model_id,
                             "limit": limit,
+                            "tags": list(tags),
                         },
                     )
                 ).mappings()

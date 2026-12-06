@@ -177,3 +177,11 @@ specs:
       status: done
     - name: lore-hybrid-retrieval
       status: done
+    - name: frontend-pwa
+      status: done
+    - name: llm-empty-story
+      status: done
+    - name: dialog-audio-cleanup
+      status: done
+    - name: redis-dialog-streams
+      status: done

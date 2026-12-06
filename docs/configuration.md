@@ -97,7 +97,7 @@ resource завершает старт контролируемой ошибко
 | `AUTH_JWT_SECRET` | `auth.jwt_secret` | Обязательный секрет HS256 не короче 32 байт; значение с префиксом `replace-with-` отклоняется. В `docker/.env.example` пустой, ошибка не раскрывает значение |
 | `AUTH_ACCESS_TTL_SECONDS` | `auth.access_ttl_seconds` | `900`, целое число больше нуля |
 | `AUTH_REFRESH_TTL_SECONDS` | `auth.refresh_ttl_seconds` | `2592000` (30 дней), целое число больше нуля |
-| `AUTH_COOKIE_SECURE` | `auth.cookie_secure` | `false`; включать вместе с HTTPS |
+| `AUTH_COOKIE_SECURE` | `auth.cookie_secure` | `false`; `make deploy` включает для HTTPS, `make dev` выключает для локального HTTP |
 | `AUTH_LOGIN_MAX_FAILURES` | `auth.rate_limit.login_failures` | `5`, целое число больше нуля: неудачных входов пары «логин + IP» за окно |
 | `AUTH_LOGIN_FAILURE_WINDOW_SECONDS` | `auth.rate_limit.login_failure_window_seconds` | `900`, целое число больше нуля |
 | `AUTH_LOGIN_MAX_PER_IP` | `auth.rate_limit.login_per_ip` | `30`, целое число больше нуля: запросов `POST /auth/login` с IP за окно |

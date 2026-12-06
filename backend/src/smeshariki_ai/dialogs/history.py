@@ -14,11 +14,14 @@ from smeshariki_ai.dialogs.errors import (
     ReportExistsError,
 )
 from smeshariki_ai.dialogs.models import (
+    ACTIVE_RUN_STATUSES,
+    DialogRun,
     DialogSummary,
     DialogTranscript,
     ReportNews,
     ReportReason,
     ReportState,
+    RunStatus,
     StoredMessage,
     dialog_title,
 )
@@ -49,11 +52,33 @@ class HistoryStore(ABC):
         self,
         dialog_id: UUID,
         messages: Sequence[Message],
+        *,
+        run_id: UUID | None = None,
     ) -> tuple[int, ...]:
         """Atomically append messages and return their ids in order.
 
-        The first user message names the dialog.
+        The first user message names the dialog. A supplied run is completed
+        in the same transaction by linking it to the last assistant message.
         """
+
+    @abstractmethod
+    async def create_run(self, owner_id: UUID, dialog_id: UUID, run_id: UUID) -> bool:
+        """Queue a run. Return false when this id already exists in the dialog."""
+
+    @abstractmethod
+    async def get_run(
+        self, owner_id: UUID, dialog_id: UUID, run_id: UUID
+    ) -> DialogRun: ...
+
+    @abstractmethod
+    async def update_run(
+        self, dialog_id: UUID, run_id: UUID, status: RunStatus
+    ) -> bool:
+        """Advance an active run and leave finished or missing runs intact."""
+
+    @abstractmethod
+    async def interrupt_runs(self) -> None:
+        """Mark active runs left by the only application worker as interrupted."""
 
     @abstractmethod
     async def list_dialogs(
@@ -149,6 +174,7 @@ class _Dialog:
     updated_at: datetime
     title: str | None = None
     messages: list[StoredMessage] = field(default_factory=list)
+    runs: dict[UUID, DialogRun] = field(default_factory=dict)
 
 
 class InMemoryHistoryStore(HistoryStore):
@@ -208,12 +234,20 @@ class InMemoryHistoryStore(HistoryStore):
         self,
         dialog_id: UUID,
         messages: Sequence[Message],
+        *,
+        run_id: UUID | None = None,
     ) -> tuple[int, ...]:
         async with self._lock:
             try:
                 dialog = self._dialogs[dialog_id]
             except KeyError as error:
                 raise DialogNotFoundError(dialog_id) from error
+            if run_id is not None:
+                run = dialog.runs.get(run_id)
+                if run is None or run.status is not RunStatus.RUNNING:
+                    raise DialogNotFoundError(dialog_id)
+                if not messages or messages[-1].role is not MessageRole.ASSISTANT:
+                    raise ValueError("A completed run requires an assistant answer.")
             now = self._clock()
             stored = [
                 StoredMessage(
@@ -235,7 +269,45 @@ class InMemoryHistoryStore(HistoryStore):
                     None,
                 )
             dialog.updated_at = now
+            if run_id is not None:
+                dialog.runs[run_id] = DialogRun(
+                    run_id, RunStatus.COMPLETED, stored[-1].id
+                )
             return tuple(item.id for item in stored)
+
+    async def create_run(self, owner_id: UUID, dialog_id: UUID, run_id: UUID) -> bool:
+        async with self._lock:
+            dialog = self._owned(owner_id, dialog_id)
+            if run_id in dialog.runs:
+                return False
+            dialog.runs[run_id] = DialogRun(run_id, RunStatus.QUEUED)
+            return True
+
+    async def get_run(self, owner_id: UUID, dialog_id: UUID, run_id: UUID) -> DialogRun:
+        async with self._lock:
+            dialog = self._owned(owner_id, dialog_id)
+            run = dialog.runs.get(run_id)
+            if run is None:
+                raise DialogNotFoundError(dialog_id)
+            return run
+
+    async def update_run(
+        self, dialog_id: UUID, run_id: UUID, status: RunStatus
+    ) -> bool:
+        async with self._lock:
+            dialog = self._dialogs.get(dialog_id)
+            run = dialog.runs.get(run_id) if dialog is not None else None
+            if dialog is None or run is None or run.status not in ACTIVE_RUN_STATUSES:
+                return False
+            dialog.runs[run_id] = replace(run, status=status)
+            return True
+
+    async def interrupt_runs(self) -> None:
+        async with self._lock:
+            for dialog in self._dialogs.values():
+                for run_id, run in dialog.runs.items():
+                    if run.status in ACTIVE_RUN_STATUSES:
+                        dialog.runs[run_id] = replace(run, status=RunStatus.INTERRUPTED)
 
     async def list_dialogs(
         self, owner_id: UUID, *, limit: int

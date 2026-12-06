@@ -50,6 +50,7 @@ sequenceDiagram
     participant Provider as SileroSpeechProvider
     participant Ceph
     participant DB as message_audio
+    participant Cleanup as Обработчик очереди удаления
 
     Browser->>API: POST /messages/{id}/audio {"voice":"aidar"}
     API->>Speech: request(user, dialog, message, voice)
@@ -60,7 +61,8 @@ sequenceDiagram
     Speech->>Speech: join WAV + MP3 + duration
     Speech->>Ceph: PUT object
     Speech->>DB: complete(object_key, size, etag)
-    Speech->>Ceph: DELETE previous object
+    Speech->>DB: поставить прежний объект в очередь удаления
+    Cleanup->>Ceph: удалить прежний объект
     Browser->>API: GET /messages/{id}/audio?voice=aidar
     API->>Ceph: GET object
     API-->>Browser: 200 audio/mpeg
@@ -104,9 +106,11 @@ smeshariki-audio/{dialog_id}/{message_id}/{voice_id}/{generation_id}.mp3
 - `mime_type`, `duration_ms`, `error_code`;
 - `created_at`, `updated_at`.
 
-`audio_data` оставлен nullable только для ленивого переноса старых записей в
-Ceph; новые MP3 в PostgreSQL не пишутся. Удаление диалога каскадно удаляет
-метаданные; объекты Ceph очищаются сервисом озвучки.
+`audio_data` оставлен nullable для переноса старых записей в Ceph. Новые MP3
+хранятся в Ceph. PostgreSQL ставит ключи MP3 в очередь `audio_object_deletions`
+в той же транзакции, которая каскадно удаляет метаданные диалога. При откате
+диалог сохраняет свои файлы. Сервер с включённой озвучкой обрабатывает очередь
+и повторяет удаление при сбоях Ceph. Подтверждённые задания удаляются из очереди.
 
 ## Конфигурация
 

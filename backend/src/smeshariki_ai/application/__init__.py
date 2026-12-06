@@ -2,6 +2,7 @@ from smeshariki_ai.application.agent_service import AgentService
 from smeshariki_ai.application.errors import (
     AgentServiceUnavailableError,
     ApplicationServiceError,
+    DialogEventStoreUnavailableError,
 )
 from smeshariki_ai.application.event_broker import (
     DialogEventBroker,
@@ -19,6 +20,7 @@ __all__ = [
     "ApplicationServiceError",
     "DialogEvent",
     "DialogEventBroker",
+    "DialogEventStoreUnavailableError",
     "DialogEventType",
     "DialogSubscription",
     "InMemoryDialogEventBroker",

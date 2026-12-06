@@ -17,8 +17,16 @@ from smeshariki_ai.db import (
     PostgresUserStore,
     create_engine,
 )
+from smeshariki_ai.db.audio import PostgresAudioCleanupQueue
 from smeshariki_ai.db.migrate import upgrade
 from smeshariki_ai.speech import AudioArtifact, SpeechStatus
+from smeshariki_ai.speech.cleanup import AudioObjectCleanup
+from smeshariki_ai.speech.config import SpeechConfig
+from smeshariki_ai.speech.errors import SpeechObjectStoreError
+from smeshariki_ai.speech.fake import FakeAudioEncoder, FakeSpeechProvider
+from smeshariki_ai.speech.memory_objects import InMemoryAudioObjectStore
+from smeshariki_ai.speech.objects import ObjectInfo
+from smeshariki_ai.speech.service import NarratorSpeechService
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -53,8 +61,9 @@ async def add_user(engine: AsyncEngine, login: str) -> UUID:
     return user.id
 
 
-async def answer(engine: AsyncEngine) -> tuple[UUID, int]:
-    owner = await add_user(engine, "krosh")
+async def answer(engine: AsyncEngine, owner: UUID | None = None) -> tuple[UUID, int]:
+    if owner is None:
+        owner = await add_user(engine, "krosh")
     history = PostgresHistoryStore(engine)
     dialog_id = await history.create(owner)
     _, answer_id = await history.append(
@@ -114,12 +123,102 @@ async def test_audio_metadata_is_stored_per_voice_and_deleted_with_dialog(
         answer_id: frozenset({"aidar", "baya"})
     }
 
+    queue = PostgresAudioCleanupQueue(engine)
+    statement = text("DELETE FROM dialogs WHERE id = :id")
+    async with engine.connect() as connection:
+        await connection.execute(statement, {"id": dialog_id})
+        assert await queue.due(10) == ()
+        await connection.rollback()
+
+    assert await queue.due(10) == ()
+    assert await store.get(answer_id, "aidar") == regenerating
+    async with engine.begin() as connection:
+        await connection.execute(statement, {"id": dialog_id})
+
+    assert await store.get(answer_id, "aidar") is None
+    assert await store.get(answer_id, "baya") is None
+    assert await queue.due(10) == ("aidar.mp3", "baya.mp3")
+
+
+async def test_cleanup_retries_ceph_after_worker_restart(
+    engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queue = PostgresAudioCleanupQueue(engine)
+    objects = InMemoryAudioObjectStore()
+    await objects.put("removed.mp3", b"audio", content_type="audio/mpeg")
+    await queue.enqueue("removed.mp3")
+    await queue.enqueue("removed.mp3")
+    assert await queue.due(10) == ("removed.mp3",)
+
+    async def unavailable(key: str) -> None:
+        raise SpeechObjectStoreError
+
+    with monkeypatch.context() as failing:
+        failing.setattr(objects, "delete", unavailable)
+        await AudioObjectCleanup(objects, queue).process_pending()
+
+    assert await queue.due(10) == ()
+    assert "removed.mp3" in objects.objects
     async with engine.begin() as connection:
         await connection.execute(
-            text("DELETE FROM dialogs WHERE id = :id"), {"id": dialog_id}
+            text("UPDATE audio_object_deletions SET retry_after = now()")
         )
-        remaining = await connection.scalar(text("SELECT count(*) FROM message_audio"))
-    assert remaining == 0
+
+    await AudioObjectCleanup(
+        objects, PostgresAudioCleanupQueue(engine)
+    ).process_pending()
+
+    assert objects.objects == {}
+    assert objects.deleted == ["removed.mp3"]
+    assert await queue.due(10) == ()
+
+
+async def test_generation_completed_after_dialog_delete_queues_the_unpublished_object(
+    engine: AsyncEngine,
+) -> None:
+    owner = await add_user(engine, "krosh")
+    dialog_id, answer_id = await answer(engine, owner)
+    history = PostgresHistoryStore(engine)
+    objects_written = asyncio.Event()
+    release_upload = asyncio.Event()
+
+    class PausedObjectStore(InMemoryAudioObjectStore):
+        async def put(self, key: str, data: bytes, *, content_type: str) -> ObjectInfo:
+            info = await super().put(key, data, content_type=content_type)
+            objects_written.set()
+            await release_upload.wait()
+            return info
+
+    objects = PausedObjectStore()
+    queue = PostgresAudioCleanupQueue(engine)
+    audio = PostgresMessageAudioStore(engine)
+    speech = NarratorSpeechService(
+        history_store=history,
+        audio_store=audio,
+        object_store=objects,
+        provider=FakeSpeechProvider(),
+        encoder=FakeAudioEncoder(),
+        config=SpeechConfig(),
+        cleanup_queue=queue,
+    )
+
+    try:
+        async with asyncio.timeout(2):
+            await speech.request(owner, dialog_id, answer_id, "aidar")
+            task = speech._tasks[(answer_id, "aidar")]
+            await objects_written.wait()
+            key = next(iter(objects.objects))
+            await history.delete(owner, dialog_id)
+            release_upload.set()
+            await task
+
+        assert await audio.get(answer_id, "aidar") is None
+        assert await queue.due(10) == (key,)
+        await AudioObjectCleanup(objects, queue).process_pending()
+        assert key not in objects.objects
+    finally:
+        await speech.shutdown()
 
 
 async def test_fail_and_reset_pending_keep_old_objects(engine: AsyncEngine) -> None:

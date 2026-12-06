@@ -1,0 +1,20 @@
+services:
+  backend:
+    command: ["uvicorn", "smeshariki_ai.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--reload", "--reload-dir", "/app/src"]
+    environment:
+      AUTH_COOKIE_SECURE: "false"
+      FORWARDED_ALLOW_IPS: ""
+      PYTHONPATH: /app/src
+    ports:
+      - "127.0.0.1:${DEV_API_PORT:-8000}:8000"
+    volumes:
+      - ../backend/src:/app/src:ro
+
+  caddy:
+    networks:
+      default:
+        ipv4_address: !reset null
+
+networks:
+  default:
+    ipam: !reset null

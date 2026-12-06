@@ -260,6 +260,7 @@ async def test_create_application_wires_auth_and_closes_infrastructure(
     config = make_config()
     closed: list[str] = []
     received: dict[str, object] = {}
+    recovered: list[PostgresHistoryStore] = []
 
     class FakeEngine:
         async def dispose(self) -> None:
@@ -277,8 +278,12 @@ async def test_create_application_wires_auth_and_closes_infrastructure(
         received["redis"] = value
         return FakeRedis()
 
+    async def interrupt_runs(store: PostgresHistoryStore) -> None:
+        recovered.append(store)
+
     monkeypatch.setattr(bootstrap_module, "create_engine", fake_engine)
     monkeypatch.setattr(bootstrap_module, "create_redis", fake_redis)
+    monkeypatch.setattr(PostgresHistoryStore, "interrupt_runs", interrupt_runs)
 
     app = create_application(config, llm_provider=FakeLLMProvider())
 
@@ -298,6 +303,7 @@ async def test_create_application_wires_auth_and_closes_infrastructure(
     assert response.json() == {"error": "unauthorized"}
     async with app.router.lifespan_context(app):
         assert closed == []
+        assert recovered == [history_store]
     assert closed == ["engine", "redis"]
 
 

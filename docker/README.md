@@ -35,8 +35,7 @@ backend отклоняет) и `POSTGRES_PASSWORD`. Локальный `docker/.
 на `http://localhost:8090/login/`, API — на том же origin по
 пути `/api/v1/...`. Значение `APP_PORT` в `docker/.env` меняет внешний
 порт. Compose публикует только порт Caddy на `127.0.0.1`; backend и Nginx
-доступны лишь внутри его сети. Локальный вход использует HTTP: публичный домен
-и HTTPS этим изменением не настроены.
+доступны лишь внутри его сети. Локальный вход использует HTTP.
 
 Лимиты попыток входа и регистрации (`AUTH_LOGIN_MAX_FAILURES`,
 `AUTH_LOGIN_FAILURE_WINDOW_SECONDS`, `AUTH_LOGIN_MAX_PER_IP`,
@@ -99,8 +98,9 @@ MP3-файлы озвучки хранятся в Ceph RGW-совместимо�
 `docker compose --env-file docker/.env -f docker/compose.yaml build backend`
 и затем запустите сервис `migrate` командой `run --rm migrate` с теми же
 параметрами Compose. Данные PostgreSQL хранятся в томе
-`smeshariki-ai_postgres-data`; Redis работает без персистентности, так как
-записи blacklist живут не дольше access-токена. Пароль PostgreSQL применяется
+`smeshariki-ai_postgres-data`. Redis без персистентности хранит blacklist и
+кратковременные фрагменты ответов. После потери потока чат получает статус
+генерации и готовый ответ через PostgreSQL. Пароль PostgreSQL применяется
 только при первой инициализации тома: после его смены удалите том командой
 `docker compose -f docker/compose.yaml down -v` (данные будут потеряны).
 
@@ -147,10 +147,87 @@ curl -i -X POST http://localhost:8090/api/v1/dialogs/<dialog_id>/messages \
 направляет эти запросы напрямую в backend; Nginx не проксирует API.
 Подробности frontend — в [`frontend/README.md`](../frontend/README.md).
 
+## Деплой на smeshariki.flamimi.ru
+
+Публичный режим рассчитан на сервер с Docker и Docker Compose 2.24.4 или новее,
+где Caddy может занять TCP-порты 80 и 443. Проверьте, что DNS-запись `A` указывает
+на этот сервер, а `AAAA` существует только при рабочем публичном IPv6. Откройте
+оба порта в firewall сервера и в правилах сети хостинга. Caddy получает и
+продлевает сертификат, перенаправляет HTTP на HTTPS и хранит сертификаты в
+именованных томах. PostgreSQL, Redis, backend и Nginx доступны внутри сети Compose.
+
+На сервере создайте `docker/.env` из `.env.example`, если файла ещё нет, и
+настройте `LLM_MODEL=openrouter/nvidia/nemotron-3.5-super-vl:free`,
+`LLM_BASE_URL=https://openrouter.ai/api/v1`, `LLM_THINKING=false` и `LLM_API_KEY`
+с ключом OpenRouter. Для новой установки сгенерируйте `AUTH_JWT_SECRET` через
+`openssl rand -base64 48`, а `POSTGRES_PASSWORD` через `openssl rand -hex 32`.
+Для существующего тома PostgreSQL сохраните действующий пароль. Ограничьте
+доступ к `docker/.env` владельцем файла (`chmod 600 docker/.env`). Публичный
+режим включает `Secure` для cookies независимо от настройки в файле.
+
+На новой базе загрузите пакеты знаний и лора из `data/` перед публикацией.
+Если база уже содержит нужный корпус, пропустите загрузку.
+`make lore-load` заменяет текущий индекс лора.
+
+```sh
+make knowledge-load DIR=data/knowledge
+make lore-load DIR=data/lore
+```
+
+Соберите и запустите стек в фоне из корня репозитория. При запуске Compose
+применяет миграции и ждёт готовности сервисов. Для обновления используйте ту же
+команду после получения новой версии кода.
+
+```sh
+make deploy
+```
+
+Проверьте перенаправление HTTP на HTTPS, открытие страницы входа, регистрацию
+и вход. В браузере проверьте `Secure` на обеих cookies и отправьте сообщение в
+чате, чтобы проверить поток ответа и вызовы RAG на загруженном корпусе.
+Браузер повторно проверяет `/sw.js` и `/manifest.webmanifest`, поэтому после
+деплоя установленное приложение подхватывает обновление без ручной очистки.
+[Установка и обновления PWA](../frontend/README.md#установка-приложения-и-обновления)
+
+```sh
+curl -sSI http://smeshariki.flamimi.ru/
+curl -fsSI https://smeshariki.flamimi.ru/login/
+docker compose --env-file docker/.env -f docker/compose.yaml -f docker/compose.production.yaml ps
+docker compose --env-file docker/.env -f docker/compose.yaml -f docker/compose.production.yaml logs caddy backend
+```
+
+На сервере запускайте обновления через `make deploy`, чтобы сохранить
+публичную конфигурацию. Перед обновлением или загрузкой корпуса сделайте
+резервную копию PostgreSQL, если в базе уже есть данные. Озвучку можно включить
+после подготовки модели Silero и ключа Ceph по инструкции выше.
+
+## Локальная разработка
+
+Настройте `docker/.env`, затем из корня выполните:
+
+```sh
+npm --prefix frontend ci
+make dev
+```
+
+Vite работает на `http://127.0.0.1:5173/`, API — на `127.0.0.1:8000`.
+`DEV_API_PORT` в `docker/.env` меняет порт API. Vite проксирует `/api` и SSE
+на этот адрес. Изменения Svelte подхватывает Vite, изменения Python в
+`backend/src` перезагружают Uvicorn. После изменения зависимостей Python
+перезапустите `make dev`, чтобы пересобрать контейнер.
+
+Режим разработки использует проект Compose `smeshariki-ai-dev` со своими
+томами. Для работы с этой базой добавляйте `DEV=1` к командам `make`, например
+`make DEV=1 create-admin LOGIN=sovunya` или
+`make DEV=1 knowledge-load DIR=data/knowledge`. `Ctrl+C` останавливает Vite.
+Команда `make dev-stop` останавливает контейнеры, сохраняя тома.
+
 ## Состав
 
 - `compose.yaml` — сервисы backend, migrate, PostgreSQL, Redis, frontend/Nginx
   и Caddy;
+- `compose.production.yaml` — публичный HTTPS, защищённые cookies и тома Caddy;
+- `compose.dev.yaml` — локальный API и перезагрузка backend при правках Python;
 - `compose.speech.yaml` — Ceph RGW, его зависимость для backend и модель Silero;
 - `Dockerfile` — двухэтапный Python 3.12 образ backend с зависимостями из
   `backend/uv.lock`;

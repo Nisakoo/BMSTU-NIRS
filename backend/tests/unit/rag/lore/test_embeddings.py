@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,9 @@ class StubDense:
         self._hits = hits
         self._error = error
 
-    async def search(self, text: str, limit: int) -> tuple[LoreHit, ...]:
+    async def search(
+        self, text: str, limit: int, *, tags: Sequence[str] = ()
+    ) -> tuple[LoreHit, ...]:
         if self._error is not None:
             raise self._error
         return self._hits
@@ -170,6 +173,29 @@ async def test_search_merges_dense_candidates(tmp_path: Path) -> None:
 
     documents = [item.document_id for item in result.hits]
     assert documents == ["d01", "d02"]
+
+    limited = await searcher.search(LoreQuery(text="возврат оплаты", top_k=1))
+    assert [item.document_id for item in limited.hits] == ["d01"]
+
+
+async def test_hybrid_search_filters_dense_candidates_by_tag() -> None:
+    provider = FakeEmbeddingProvider()
+    documents = (
+        LoreDocument(
+            id="d01", title="Факты", text="Крош играет в футбол.", tags=("facts",)
+        ),
+        LoreDocument(
+            id="d02", title="Диалог", text="Крош играет в гольф.", tags=("dialogue",)
+        ),
+    )
+    dense = await InMemoryDenseIndex.build(provider, documents)
+    searcher = SearchLore(InMemoryBm25Index(), SimpleAnalyzer(), dense=dense)
+
+    result = await searcher.search(
+        LoreQuery(text="Крош играет в футбол", tags=("dialogue",))
+    )
+
+    assert [item.document_id for item in result.hits] == ["d02"]
 
 
 async def test_search_degrades_to_bm25_when_dense_fails(tmp_path: Path) -> None:

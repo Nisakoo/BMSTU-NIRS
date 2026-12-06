@@ -43,6 +43,8 @@ Docker Compose проектом. Агент и RAG входят в состав 
 ## Команды
 
 - `make run` — сборка и запуск всего приложения через Docker Compose;
+- `make deploy` — запуск публичного HTTPS на `smeshariki.flamimi.ru`;
+- `make dev` — локальная разработка с автоперезагрузкой frontend и backend;
 - `make frontend` — отдельный Vite dev server при разработке frontend;
 - `make test` — запуск frontend-тестов Vitest и backend Pytest;
 - `make lint` — проверка Svelte и TypeScript через svelte-check и Python-кода через Ruff;
@@ -52,7 +54,7 @@ Docker Compose проектом. Агент и RAG входят в состав 
 [`http://localhost:8090/`](http://localhost:8090/), демо-макет панели
 администратора — на [`http://localhost:8090/admin/`](http://localhost:8090/admin/), а
 страница входа и регистрации — на [`http://localhost:8090/login/`](http://localhost:8090/login/).
-Настройки и примеры HTTP-запросов описаны в
+Подготовка сервера, настройки и примеры HTTP-запросов описаны в
 [`docker/README.md`](docker/README.md). Backend использует настраиваемый
 LiteLLM-провайдер, PostgreSQL для пользователей, истории диалогов и знаний RAG,
 а также Redis для аутентификации. RAG предоставляет агенту инструмент

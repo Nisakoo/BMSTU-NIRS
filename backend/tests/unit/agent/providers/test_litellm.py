@@ -73,6 +73,46 @@ async def collect_events(
 
 
 @pytest.mark.asyncio
+async def test_stream_rejects_answer_cut_off_by_token_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = AsyncChunkStream(
+        [
+            make_chunk("Однажды Крош решил"),
+            ModelResponseStream(choices=[{"delta": {}, "finish_reason": "length"}]),
+        ]
+    )
+    monkeypatch.setattr(
+        provider_module.litellm_sdk, "acompletion", AsyncMock(return_value=stream)
+    )
+    provider = LiteLLMProvider(LiteLLMProviderConfig(model="test/model"))
+
+    events = provider.stream((), ())
+    assert await anext(events) == LLMTextDelta(content="Однажды Крош решил")
+    with pytest.raises(LLMProviderError):
+        await anext(events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content", [None, "", " \n"], ids=["missing", "empty", "spaces"]
+)
+async def test_stream_rejects_answer_without_visible_text(
+    monkeypatch: pytest.MonkeyPatch,
+    content: str | None,
+) -> None:
+    monkeypatch.setattr(
+        provider_module.litellm_sdk,
+        "acompletion",
+        AsyncMock(return_value=make_response(content)),
+    )
+    provider = LiteLLMProvider(LiteLLMProviderConfig(model="test/model"))
+
+    with pytest.raises(LLMProviderError):
+        await collect_events(provider)
+
+
+@pytest.mark.asyncio
 async def test_stream_awaits_acompletion_with_provider_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -338,14 +378,10 @@ async def test_stream_maps_several_tool_calls_into_one_assistant_message(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [("answer", "answer"), ("", ""), (None, "")],
-)
+@pytest.mark.parametrize("content", ["answer", " answer \n"])
 async def test_stream_preserves_response_content(
     monkeypatch: pytest.MonkeyPatch,
-    content: str | None,
-    expected: str,
+    content: str,
 ) -> None:
     monkeypatch.setattr(
         provider_module.litellm_sdk,
@@ -356,10 +392,7 @@ async def test_stream_preserves_response_content(
 
     events = await collect_events(provider)
 
-    assert events[-1] == LLMResponse(content=expected)
-    assert [event.content for event in events if isinstance(event, LLMTextDelta)] == (
-        [content] if content else []
-    )
+    assert events == [LLMTextDelta(content=content), LLMResponse(content=content)]
 
 
 @pytest.mark.asyncio

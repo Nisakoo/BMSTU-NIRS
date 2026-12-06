@@ -11,7 +11,9 @@ from smeshariki_ai.rag.lore.models import LoreDocument, LoreHit
 class DenseSearcher(Protocol):
     """Returns dense candidates as hits; only ``document_id`` and ``score`` matter."""
 
-    async def search(self, text: str, limit: int) -> tuple[LoreHit, ...]: ...
+    async def search(
+        self, text: str, limit: int, *, tags: Sequence[str] = ()
+    ) -> tuple[LoreHit, ...]: ...
 
 
 class InMemoryDenseIndex:
@@ -28,12 +30,14 @@ class InMemoryDenseIndex:
         provider: EmbeddingProvider,
         hits: tuple[LoreHit, ...],
         vectors: tuple[tuple[float, ...], ...],
+        document_tags: dict[str, frozenset[str]],
     ) -> None:
         if len(hits) != len(vectors):
             raise ValueError("hits and vectors must have the same length")
         self._provider = provider
         self._hits = hits
         self._vectors = vectors
+        self._document_tags = document_tags
 
     @classmethod
     async def build(
@@ -60,12 +64,22 @@ class InMemoryDenseIndex:
                 )
                 texts.append(text)
         vectors = await provider.embed(texts)
-        return cls(provider=provider, hits=tuple(hits), vectors=vectors)
+        return cls(
+            provider=provider,
+            hits=tuple(hits),
+            vectors=vectors,
+            document_tags={
+                document.id: frozenset(document.tags) for document in documents
+            },
+        )
 
-    async def search(self, text: str, limit: int) -> tuple[LoreHit, ...]:
+    async def search(
+        self, text: str, limit: int, *, tags: Sequence[str] = ()
+    ) -> tuple[LoreHit, ...]:
         if limit <= 0 or not self._hits:
             return ()
         query = await self._provider.embed_query(text)
+        wanted = set(tags)
         scored = [
             LoreHit(
                 chunk_id=hit.chunk_id,
@@ -78,6 +92,7 @@ class InMemoryDenseIndex:
                 rank=1,
             )
             for hit, vector in zip(self._hits, self._vectors, strict=True)
+            if not wanted or wanted & self._document_tags[hit.document_id]
         ]
         scored.sort(key=lambda hit: hit.score, reverse=True)
         return tuple(

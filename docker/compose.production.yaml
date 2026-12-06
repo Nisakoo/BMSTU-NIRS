@@ -1,0 +1,30 @@
+services:
+  postgres:
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+
+  backend:
+    restart: unless-stopped
+    environment:
+      AUTH_COOKIE_SECURE: "true"
+      LLM_API_KEY: ${LLM_API_KEY:?Set the OpenRouter API key in docker/.env}
+
+  frontend:
+    restart: unless-stopped
+
+  caddy:
+    restart: unless-stopped
+    environment:
+      CADDY_SITE_ADDRESS: smeshariki.flamimi.ru
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

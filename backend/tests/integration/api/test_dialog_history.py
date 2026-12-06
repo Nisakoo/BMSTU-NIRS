@@ -50,6 +50,9 @@ class UnavailableHistoryStore(InMemoryHistoryStore):
     async def get(self, owner_id: UUID, dialog_id: UUID) -> tuple[Message, ...]:
         raise DialogStoreUnavailableError
 
+    async def create_run(self, owner_id: UUID, dialog_id: UUID, run_id: UUID) -> bool:
+        raise DialogStoreUnavailableError
+
     async def list_dialogs(
         self, owner_id: UUID, *, limit: int
     ) -> tuple[DialogSummary, ...]:

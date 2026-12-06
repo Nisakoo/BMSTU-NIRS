@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator, Sequence
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -19,7 +19,7 @@ from smeshariki_ai.agent import (
 )
 from smeshariki_ai.api import create_app
 from smeshariki_ai.application import AgentService, InMemoryDialogEventBroker
-from smeshariki_ai.dialogs import InMemoryHistoryStore
+from smeshariki_ai.dialogs import DialogStoreUnavailableError, InMemoryHistoryStore
 from smeshariki_ai.speech.config import SpeechConfig
 from smeshariki_ai.speech.fake import FakeAudioEncoder, FakeSpeechProvider
 from smeshariki_ai.speech.memory import InMemoryMessageAudioStore
@@ -40,6 +40,7 @@ async def make_client(
     *,
     max_text_chars: int = 20_000,
     cookies: dict[str, str] | None = None,
+    history: InMemoryHistoryStore | None = None,
 ) -> tuple[
     httpx.AsyncClient,
     UUID,
@@ -48,7 +49,7 @@ async def make_client(
     FakeSpeechProvider,
     InMemoryAudioObjectStore,
 ]:
-    history = InMemoryHistoryStore()
+    history = history or InMemoryHistoryStore()
     dialog_id = await history.create(TEST_USER.id)
     _question_id, answer_id = await history.append(
         dialog_id,
@@ -87,6 +88,43 @@ async def wait_for_audio(
     speech: NarratorSpeechService, message_id: int, voice: str = "baya"
 ) -> None:
     await speech._tasks[(message_id, voice)]
+
+
+@pytest.mark.asyncio
+async def test_delete_with_speech_uses_the_same_404_for_foreign_and_unknown_dialogs() -> (
+    None
+):
+    client, dialog_id, _, _, _, _ = await make_client(cookies=OTHER_COOKIES)
+    async with client:
+        for missing in (dialog_id, uuid4()):
+            response = await client.delete(f"/api/v1/dialogs/{missing}")
+            assert (response.status_code, response.json()) == (
+                404,
+                {"detail": "Dialog not found."},
+            )
+
+
+@pytest.mark.asyncio
+async def test_failed_dialog_delete_keeps_the_audio_available() -> None:
+    class UnavailableDeleteStore(InMemoryHistoryStore):
+        async def delete(self, owner_id: UUID, dialog_id: UUID) -> None:
+            raise DialogStoreUnavailableError
+
+    client, dialog_id, message_id, speech, _, _ = await make_client(
+        history=UnavailableDeleteStore()
+    )
+    dialog = f"/api/v1/dialogs/{dialog_id}"
+    audio = f"{dialog}/messages/{message_id}/audio?voice=aidar"
+
+    async with client:
+        started = await client.post(audio, json={"voice": "aidar"})
+        assert started.status_code == 202
+        await wait_for_audio(speech, message_id, "aidar")
+
+        assert (await client.delete(dialog)).status_code == 503
+        assert (await client.get(f"{dialog}/messages")).status_code == 200
+        response = await client.get(audio)
+        assert (response.status_code, response.content) == (200, b"fake-mp3")
 
 
 @pytest.mark.asyncio

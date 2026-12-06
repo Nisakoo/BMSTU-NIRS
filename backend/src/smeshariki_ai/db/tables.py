@@ -113,6 +113,29 @@ messages = Table(
     CheckConstraint("role IN ('user', 'assistant')", name="messages_role_valid"),
 )
 
+dialog_runs = Table(
+    "dialog_runs",
+    metadata,
+    Column(
+        "dialog_id",
+        Uuid,
+        ForeignKey("dialogs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("run_id", Uuid, primary_key=True),
+    Column("status", Text, nullable=False),
+    Column("message_id", BigInteger, ForeignKey("messages.id", ondelete="CASCADE")),
+    CheckConstraint(
+        "status IN ('queued', 'running', 'completed', 'failed', 'interrupted')",
+        name="dialog_runs_status_valid",
+    ),
+    CheckConstraint(
+        "(status = 'completed') = (message_id IS NOT NULL)",
+        name="dialog_runs_answer_valid",
+    ),
+)
+
+
 message_audio = Table(
     "message_audio",
     metadata,
@@ -155,6 +178,23 @@ message_audio = Table(
     ),
 )
 Index("message_audio_object_key_idx", message_audio.c.object_key)
+
+audio_object_deletions = Table(
+    "audio_object_deletions",
+    metadata,
+    Column("object_key", Text, primary_key=True),
+    Column(
+        "retry_after",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+)
+Index(
+    "audio_object_deletions_due_idx",
+    audio_object_deletions.c.retry_after,
+    audio_object_deletions.c.object_key,
+)
 
 
 message_feedback = Table(

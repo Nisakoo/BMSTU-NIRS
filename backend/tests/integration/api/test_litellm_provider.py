@@ -1,10 +1,13 @@
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
 import pytest
 from api_auth_support import AUTH_COOKIES, TEST_USER, static_auth_service
+from litellm.types.utils import ModelResponseStream
 
 import smeshariki_ai.agent.providers.litellm as provider_module
 from smeshariki_ai.agent import (
@@ -16,7 +19,87 @@ from smeshariki_ai.agent import (
 )
 from smeshariki_ai.api import create_app
 from smeshariki_ai.application import AgentService, InMemoryDialogEventBroker
+from smeshariki_ai.application.events import (
+    DialogEvent,
+    DialogEventType,
+    DialogSubscription,
+)
 from smeshariki_ai.dialogs import InMemoryHistoryStore
+
+
+@pytest.mark.asyncio
+async def test_reasoning_without_story_returns_sse_error_and_keeps_history(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="smeshariki_ai")
+    ready = asyncio.Event()
+
+    class TestBroker(InMemoryDialogEventBroker):
+        async def subscribe(
+            self, dialog_id: UUID, *, last_event_id: str | None = None
+        ) -> DialogSubscription:
+            subscription = await super().subscribe(
+                dialog_id, last_event_id=last_event_id
+            )
+            ready.set()
+            return subscription
+
+        async def publish(self, dialog_id: UUID, event: DialogEvent) -> None:
+            await super().publish(dialog_id, event)
+            if event.type in {
+                DialogEventType.MESSAGE_END,
+                DialogEventType.MESSAGE_ERROR,
+            }:
+                await self.close_dialog(dialog_id)
+
+    async def reasoning_only() -> AsyncIterator[ModelResponseStream]:
+        yield ModelResponseStream(
+            choices=[{"delta": {"reasoning_content": "private reasoning"}}]
+        )
+        yield ModelResponseStream(choices=[{"delta": {}, "finish_reason": "stop"}])
+
+    monkeypatch.setattr(
+        provider_module.litellm_sdk,
+        "acompletion",
+        AsyncMock(return_value=reasoning_only()),
+    )
+    provider = LiteLLMProvider(LiteLLMProviderConfig(model="test/model"))
+    agent = Agent(
+        llm_provider=provider,
+        tool_registry=ToolRegistry(()),
+        config=AgentConfig(system_prompt="test"),
+    )
+    store = InMemoryHistoryStore()
+    service = AgentService(agent, store, TestBroker())
+    dialog_id = await service.start_dialog(TEST_USER.id)
+    url = f"/api/v1/dialogs/{dialog_id}"
+
+    try:
+        async with (
+            asyncio.timeout(2),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(
+                    app=create_app(service, auth_service=static_auth_service())
+                ),
+                base_url="http://test",
+                cookies=AUTH_COOKIES,
+            ) as client,
+        ):
+            stream = asyncio.create_task(client.get(f"{url}/events"))
+            await ready.wait()
+            assert (
+                await client.post(f"{url}/messages", json={"request": "test"})
+            ).status_code == 202
+            response = await stream
+    finally:
+        await service.shutdown()
+
+    assert "event: message_error" in response.text
+    assert "event: message_end" not in response.text
+    assert "private reasoning" not in response.text
+    assert "private reasoning" not in caplog.text
+    assert await store.get(TEST_USER.id, dialog_id) == ()
 
 
 @pytest.mark.asyncio

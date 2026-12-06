@@ -3,8 +3,8 @@
 [← Глобальный каталог](./README.md)
 
 Диалоговый слой связывает HTTP API с независимым runtime агента. Прикладная
-координация находится в `application`, контракт хранения истории и реестр
-черновиков — в `dialogs`, PostgreSQL-реализация хранения — в `db`, а
+координация находится в `application`, контракт хранения истории и запусков —
+в `dialogs`, PostgreSQL-реализация хранения — в `db`, а
 FastAPI-маршруты только валидируют HTTP-ввод и преобразуют ошибки.
 
 ## Где находится реализация
@@ -12,8 +12,9 @@ FastAPI-маршруты только валидируют HTTP-ввод и пр
 - [`application/agent_service.py`](../backend/src/smeshariki_ai/application/agent_service.py)
   — очередь запусков и `AgentService`;
 - [`application/event_broker.py`](../backend/src/smeshariki_ai/application/event_broker.py)
-  — контракт `DialogEventBroker` и process-local реализация
-  `InMemoryDialogEventBroker`;
+  — контракт `DialogEventBroker` и реализация для тестов;
+- [`cache/dialog_streams.py`](../backend/src/smeshariki_ai/cache/dialog_streams.py)
+  — `RedisDialogEventBroker` для рабочего запуска;
 - [`application/events.py`](../backend/src/smeshariki_ai/application/events.py)
   — типы событий и потребительский контракт подписки;
 - [`dialogs/history.py`](../backend/src/smeshariki_ai/dialogs/history.py) —
@@ -41,38 +42,26 @@ FastAPI-маршруты только валидируют HTTP-ввод и пр
 
 ## Жизненный цикл диалога
 
-Диалог попадает в PostgreSQL только после первого успешного ответа агента. До
-этого он остаётся черновиком: клиент знает `dialog_id`, а backend держит в
-памяти процесса владельца и счётчики активности.
+`POST /dialogs` сразу создаёт диалог с владельцем в PostgreSQL. В списке историй
+диалог появляется после сохранения первой пары сообщений.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Черновик: POST /dialogs
-    Черновик --> Сохранён: первый запуск агента успешен
-    Черновик --> Черновик: ошибка или отмена запуска
-    Черновик --> [*]: DELETE
-    Черновик --> [*]: 30 минут без подписок и запусков
+    [*] --> Пустой: POST /dialogs
+    Пустой --> Сохранён: первый запуск агента успешен
+    Пустой --> Пустой: ошибка или отмена запуска
+    Пустой --> [*]: DELETE
     Сохранён --> Сохранён: следующий успешный запуск
     Сохранён --> [*]: DELETE
 ```
 
-- Черновик создаёт `DialogDrafts`; PostgreSQL не используется. Рестарт backend
-  теряет черновики, сохранённые диалоги его переживают.
-- Первый успешный запуск одной транзакцией вставляет строку `dialogs` с
-  заголовком и пару сообщений; `message_end` публикуется после фиксации. При
-  ошибке агента, отмене или сбое хранилища в базе ничего не остаётся,
-  подписчики получают `message_error`, а следующий запрос снова считается
-  первым.
-- Черновик без подписок `events` и без активных или ожидающих запусков
-  удаляется через `DRAFT_TTL` (30 минут). Проверка ленивая: срок
-  проверяется при обращении к черновику, а `create` удаляет все истёкшие
-  черновики. Короткое переподключение `EventSource` черновик не теряет.
-- Заголовок — первый пользовательский запрос: пробелы по краям удаляются,
-  последовательности пробельных символов схлопываются в один пробел, текст
-  длиннее 60 символов обрезается до 60 с добавлением `…`. Заголовок задаётся
-  при сохранении и дальше не меняется (`make_title`).
-- После рестарта в сохранённый диалог можно писать: агент получает сохранённую
-  историю как контекст.
+- Успешная генерация добавляет пару сообщений и связывает статус `completed`
+  с ID ответа одной транзакцией. `message_end` публикуется после фиксации.
+- Если генерация завершилась ошибкой, её статус меняется на `failed`, а
+  история сохраняет предыдущие сообщения. Открытые запуски после перезапуска
+  одного экземпляра бэкенда становятся `interrupted`.
+- Первое сохранённое сообщение пользователя задаёт заголовок. После рестарта
+  следующий запуск использует сохранённую историю как контекст.
 
 ## Внутренние контракты
 
@@ -81,28 +70,22 @@ AgentService(
     agent: AgentRunner,
     history_store: HistoryStore,
     event_broker: DialogEventBroker,
-    *,
-    drafts: DialogDrafts | None = None,
-    clock: Callable[[], datetime] | None = None,
 )
 await AgentService.start_dialog(user_id: UUID) -> UUID
 await AgentService.list_dialogs(user_id: UUID) -> tuple[DialogSummary, ...]
 await AgentService.transcript(user_id: UUID, dialog_id: UUID) -> DialogTranscript
 await AgentService.submit(
-    user_id: UUID, dialog_id: UUID, request: UserRequest
-) -> None
-await AgentService.subscribe(user_id: UUID, dialog_id: UUID) -> DialogSubscription
+    user_id: UUID, dialog_id: UUID, request: UserRequest, *, run_id: UUID | None = None,
+) -> UUID
+await AgentService.run_status(user_id: UUID, dialog_id: UUID, run_id: UUID) -> DialogRun
+await AgentService.subscribe(
+    user_id: UUID, dialog_id: UUID, *, last_event_id: str | None = None,
+) -> DialogSubscription
 await AgentService.unsubscribe(subscription: DialogSubscription) -> None
-await AgentService.list_dialogs(
-    user_id: UUID,
-    limit: int,
-    after: DialogCursor | None = None,
-) -> DialogPage            # items, next_cursor
-await AgentService.get_dialog(dialog_id: UUID, user_id: UUID) -> DialogTranscript
-await AgentService.delete_dialog(dialog_id: UUID, user_id: UUID) -> None
+await AgentService.delete_dialog(user_id: UUID, dialog_id: UUID) -> None
 await AgentService.shutdown() -> None
 
-await DialogEventBroker.subscribe(dialog_id: UUID) -> DialogSubscription
+await DialogEventBroker.subscribe(dialog_id: UUID, *, last_event_id: str | None = None) -> DialogSubscription
 await DialogEventBroker.unsubscribe(subscription: DialogSubscription) -> None
 await DialogEventBroker.publish(dialog_id: UUID, event: DialogEvent) -> None
 await DialogEventBroker.close_dialog(dialog_id: UUID) -> None
@@ -112,9 +95,9 @@ await DialogEventBroker.shutdown() -> None
 `start_dialog` создаёт пустой диалог, принадлежащий пользователю, и возвращает
 UUIDv4. Все операции конкретного диалога получают `user_id` и передают его
 хранилищу: чужой и несуществующий диалог одинаково дают
-`DialogNotFoundError`. `list_dialogs` возвращает не более 50 диалогов. Возврат из `submit`
-означает только то, что фоновая задача создана в текущем процессе; метод не ждёт
-ответа агента.
+`DialogNotFoundError`. `list_dialogs` возвращает не более 50 диалогов. `submit`
+сохраняет запись `queued` перед постановкой фоновой задачи и возвращает UUID
+запуска. Повтор с тем же UUID в том же диалоге возвращает уже принятый запуск.
 
 Для одного `dialog_id` сервис хранит хвост цепочки `asyncio.Task`: следующий
 запуск ожидает предыдущий и только затем читает обновлённую историю. Разные
@@ -127,22 +110,20 @@ lifecycle, после чего
 `DialogEventBroker`. Сервис не хранит подписчиков и не знает об устройстве их
 очередей.
 
-Production composition root создаёт один `InMemoryDialogEventBroker` на
-экземпляр приложения. Он ведёт независимые наборы подписчиков по `dialog_id` и
-публикует им `message_start`, `message_delta`, `message_end` или
-`message_error`. Очередь каждого подписчика ограничена 64 событиями:
-переполненная или отключённая подписка удаляется и не создаёт backpressure для
-агента. События не сохраняются для replay; подключившийся клиент видит только
-будущие события. `close_dialog` закрывает все подписки одного диалога после
-доставки уже поставленных в очередь событий; повторный вызов и вызов после
-`shutdown` безопасны. Брокер не зависит от FastAPI, агента и `HistoryStore`.
+В рабочей конфигурации `RedisDialogEventBroker` пишет в один Redis Stream на
+диалог до 4096 событий. TTL потока — 15 минут после последней записи. Подписчик
+дочитывает поток с последнего ID. При отсутствующем курсоре подключение начинает
+с конца потока. Если переданный курсор потерян, брокер сообщает `resync`, и
+клиент проверяет состояние запуска через HTTP. Сбой Redis при публикации
+не прерывает поиск и генерацию. Очередь в памяти используется в тестах.
 
 ```python
 await HistoryStore.create(owner_id: UUID) -> UUID
 await HistoryStore.get(owner_id: UUID, dialog_id: UUID) -> tuple[Message, ...]
 await HistoryStore.append(
-    dialog_id: UUID, messages: Sequence[Message], now: datetime,
-) -> None
+    dialog_id: UUID, messages: Sequence[Message], *, run_id: UUID | None = None,
+) -> tuple[int, ...]
+await HistoryStore.get_run(owner_id: UUID, dialog_id: UUID, run_id: UUID) -> DialogRun
 await HistoryStore.list_dialogs(
     owner_id: UUID, *, limit: int
 ) -> tuple[DialogSummary, ...]
@@ -182,10 +163,11 @@ sequenceDiagram
     API-->>Client: SSE ready
     Client->>API: POST /dialogs/{dialog_id}/messages
     API->>Service: submit(dialog_id, user_id, request)
+    Service->>History: сохранить queued и UUID запуска
     Service->>Task: создать задачу после хвоста диалога
     Service-->>API: постановка завершена
-    API-->>Client: 202 Accepted, пустое тело
-    Task->>History: get(dialog_id) для сохранённого диалога
+    API-->>Client: 202 Accepted, X-Run-ID, пустое тело
+    Task->>History: установить running и получить историю
     Service->>Broker: publish(message_start)
     Broker-->>API: message_start
     API-->>Client: SSE message_start
@@ -197,7 +179,7 @@ sequenceDiagram
         API-->>Client: SSE message_delta
     end
     Agent-->>Task: AgentResponse
-    Task->>History: create (первый ответ) или append(user, assistant)
+    Task->>History: сохранить пару сообщений и completed одной транзакцией
     Service->>Broker: publish(message_end)
     Broker-->>API: message_end
     API-->>Client: SSE message_end
@@ -214,7 +196,8 @@ sequenceDiagram
 | Запрос | Успешный ответ | Ошибки |
 | --- | --- | --- |
 | `POST /api/v1/dialogs` без тела | `201 Created`, `Location: /api/v1/dialogs/<uuid>`, JSON `{"dialog_id":"<uuid>"}`; владелец — текущий пользователь | `503 Service Unavailable`, если сервис больше не принимает запросы или хранилище недоступно |
-| `POST /api/v1/dialogs/{dialog_id}/messages` с JSON `{"request":"<непустой текст>"}` и необязательным `"reading_minutes": 2\|5\|10` (длина истории в минутах чтения; в историю не сохраняется) | Немедленный `202 Accepted` с пустым телом после создания фоновой задачи | `404 Not Found` для неизвестного или чужого диалога; `422 Unprocessable Entity` для некорректного UUID, пустого текста, лишних полей или `reading_minutes` вне 2/5/10 (включая явный `null`); `503 Service Unavailable`, если задачу нельзя принять |
+| `POST /api/v1/dialogs/{dialog_id}/messages` с JSON `{"request":"<непустой текст>"}`, необязательным `"reading_minutes": 2\|5\|10` и заголовком `X-Run-ID` с UUID по желанию клиента | `202 Accepted`, `X-Run-ID`, пустое тело. Повтор с тем же UUID в диалоге возвращает уже принятый запуск | `404` для неизвестного или чужого диалога, `422` для некорректного UUID или тела, `503`, если задачу нельзя принять |
+| `GET /api/v1/dialogs/{dialog_id}/runs/{run_id}` | `200 OK`, `{"run_id","status","message_id"}`. `message_id` заполнен только при `completed` | `404` для отсутствующего запуска, неизвестного или чужого диалога, `422` для некорректного UUID, `503` при сбое хранилища |
 | `DELETE /api/v1/dialogs/{dialog_id}` | `204 No Content`: диалог пользователя удалён вместе с сообщениями и оценками (каскад в PostgreSQL); генерация по нему не сохраняется и завершается `message_error`; событие журнала `dialog.deleted` с `dialog_id` | `404 {"detail":"Dialog not found."}` для чужого или несуществующего диалога (чужой не удаляется); `422` для некорректного UUID; `503` при сбое хранилища |
 | `GET /api/v1/dialogs` | `200 OK`, JSON `{"dialogs":[{"dialog_id","title","created_at","updated_at"}]}`: до 50 непустых диалогов пользователя от недавно обновлённых | `503 Service Unavailable` при сбое хранилища |
 | `GET /api/v1/dialogs/{dialog_id}/messages` | `200 OK`, JSON `{"dialog_id","title","messages":[{"id","role","content","created_at","feedback","reported","report","audio_voices"}]}` в порядке сообщений (`id` — число, `feedback` — целый балл 1–5 или `null`, `report` — `null`, `"sent"` (жалоба ждёт разбора) или `"reviewed"` (разобрана, без различия «рассмотрено»/«отклонено»), `reported` — `report !== null`, `audio_voices` — голоса с готовым MP3 в Ceph); у нового диалога `title` равен `null`, `messages` пуст | `404 Not Found` для неизвестного или чужого диалога; `422` для некорректного UUID; `503` при сбое хранилища |
@@ -224,7 +207,7 @@ sequenceDiagram
 | `POST /api/v1/dialogs/{dialog_id}/messages/{message_id}/report` с JSON `{"reason":"scary"\|"rude"\|"wrong"\|"other"}` и `"comment"` (до 500 символов, обрезается по краям, пустой — как отсутствующий; обязателен только для `"other"`, [report-other-needs-comment](../specs/changes/report-other-needs-comment/spec.md)) | `201 Created`, `{"report_id": n}`: жалоба сохранена с копией текста ответа и запроса перед ним; событие журнала `dialog.report.created` с `dialog_id`, `message_id`, `report_id`, `reason` | `409 {"detail":"Already reported."}` — на этот ответ уже есть жалоба (первая не меняется); `404 {"detail":"Message not found."}` — как у оценки; `422` для некорректного `message_id` (не целое или вне 1…2⁶³−1) или тела; `503` при сбое хранилища |
 | `GET /api/v1/reports/news` | `200 OK`, `{"news":[{"report_id","dialog_id","dialog_title"}]}`: до 20 разобранных и ещё не закрытых пользователем жалоб, от недавно разобранных; у удалённой истории `dialog_id` и `dialog_title` равны `null`. Статус, причина и тексты не возвращаются | `503` при сбое хранилища |
 | `POST /api/v1/reports/news/seen` с JSON `{"report_ids":[…]}` (1–20 целых от 1 до 2⁶³−1) | `204 No Content`: новости отмечены просмотренными; чужие, неразобранные, уже просмотренные и несуществующие id пропускаются; событие журнала `dialog.report.news_seen` с `count` | `422` для некорректного тела; `503` при сбое хранилища |
-| `GET /api/v1/dialogs/{dialog_id}/events` | `200 OK`, `text/event-stream`, начальное `ready`, heartbeat и будущие `message_*` events | `404 Not Found` для неизвестного или чужого диалога; `422 Unprocessable Entity` для некорректного UUID; `503 Service Unavailable` после остановки сервиса или при сбое хранилища |
+| `GET /api/v1/dialogs/{dialog_id}/events` | `200 OK`, `text/event-stream`, начальное `ready`, heartbeat и события `message_*`. С `Last-Event-ID` возвращаются последующие события из Redis | `404` для неизвестного или чужого диалога, `422` для некорректного UUID, `503` при остановке сервиса или сбое хранилища |
 | `GET /agent_test` | `200 OK`, один самодостаточный HTML с тестовым чатом | Стандартная ошибка FastAPI при недоступности приложения |
 
 `dialog_id` всегда передаётся в URL и не является средством авторизации:
@@ -252,12 +235,13 @@ cross-site|same-site` отклоняются `403` до этих ручек — 
 не отменяет идущую генерацию — её результат не сохраняется, подписчики
 получают `message_error`.
 
-SSE events содержат JSON: `ready` передаёт `dialog_id`, `message_delta` —
-непустой `delta`, `message_error` — безопасные `code` и `message`, а
-`message_start` использует пустой объект, а `message_end` — `{"message_id": <id>}`
-сохранённого ответа ассистента, чтобы его можно было сразу оценить. Tool calls, tool
-results и история через поток не выдаются. `Last-Event-ID` не поддерживается:
-после переподключения replay отсутствует. CORS middleware не реализован.
+`ready` передаёт `dialog_id`. События `message_*` передают `run_id` в JSON и ID
+записи Redis в поле SSE `id`. `message_delta` содержит `delta` и порядковый
+`delta_index` с единицы. `message_end` передаёт `message_id` сохранённого ответа.
+`message_error` содержит безопасные `code` и `message`. При потерянном курсоре
+сервер отправляет `resync`. Параметр `after` задаёт курсор для нового экземпляра
+`EventSource`, заголовок `Last-Event-ID` имеет приоритет. Tool calls, tool
+results и история через поток не передаются.
 
 `/agent_test` открыт без входа, но его запросы к API требуют сессию из
 `/login/` на том же origin. Страница создаёт новый диалог, открывает `EventSource`, отправляет сообщения
@@ -290,10 +274,10 @@ flowchart LR
     Caddy -->|/api/v1 HTTP and SSE| API[FastAPI backend]
     API --> Service[AgentService]
     Service --> Agent[Agent runtime]
-    Service --> Drafts[DialogDrafts]
     Service --> History[HistoryStore]
     History --> Postgres[(PostgreSQL)]
     Service --> Broker[DialogEventBroker]
+    Broker --> Redis[(Redis Streams)]
     Broker -->|SSE events| API
 ```
 
@@ -304,19 +288,16 @@ flowchart LR
 создаётся новый диалог. При временной ошибке frontend повторяет попытку через три секунды.
 Успешный выход и удаление текущего диалога очищают его идентификатор.
 
-При восстановлении по F5 браузер подписывается на SSE до чтения
-`GET /api/v1/dialogs/{dialog_id}/messages`. После `ready` он показывает
-сохранённую историю. Если EventSource отказал до `ready`, тот же GET позволяет
-отличить удалённый или чужой UUID от временного сбоя. Если до F5 шла генерация,
-по первому событию нового потока интерфейс показывает ожидание. После
-`message_end` клиент получает полную сохранённую пару сообщений через HTTP.
-При отправке вкладка пишет в `smeshariki.turn.<user_id>` UUID, ID предыдущего
-сохранённого ответа и срок ожидания. При F5 до первого `message_delta` действует
-эта отметка. Черновик следующего запроса можно вводить. Отправка снова доступна,
-когда HTTP-снимок содержит следующий ответ либо поток сообщает об окончании
-или ошибке. При двух минутах тишины браузер снимает отметку и ещё раз читает
-историю. Новая delta продлевает ожидание. Исходный POST автоматически не
-повторяется. При отключённом хранилище вкладки восстановление недоступно.
+До POST вкладка сохраняет в `smeshariki.turn.<user_id>` UUID генерации, выбранный
+диалог, текст отправляемого запроса и отметку ожидания. Поэтому F5 до получения `202`
+позволяет проверить тот же UUID без повторного POST. При F5 вкладка читает историю и
+запрашивает сохранённые события с `after=0-0`, отбирая фрагменты по UUID генерации.
+Когда сервер подтверждает запуск, вкладка показывает запрос и дочитанные фрагменты.
+Во время активного запроса она сверяет статус каждые три секунды, а также сразу
+при переподключении, `resync` или терминальном событии. После `completed` клиент
+читает полную историю и сверяет ID готового ответа. Статус `failed` или
+`interrupted` снимает ожидание и показывает ошибку. Повторные фрагменты
+отбрасываются по `delta_index`, пропуск восполняется сохранённым ответом.
 Ручной выбор другой истории из списка переключает поток после успешного чтения.
 После успешного `202 Accepted`
 пользовательское сообщение добавляется в чат, а события `message_delta`
@@ -324,40 +305,36 @@ flowchart LR
 буферизуются, чтобы ответ агента не оказался выше сообщения пользователя.
 Одновременно допускается только один незавершённый запрос. В ленте от отправки
 до первого видимого фрагмента показывается индикатор ожидания. Одно событие
-`message_start` сохраняет индикатор. `message_end` и `message_error` снимают его.
+`message_start` сохраняет индикатор. Его снимает подтверждённый итог генерации.
 После F5 и при переходе в другой диалог из списка вкладка показывает конец загруженной переписки.
 Обновления потока и повторное чтение истории сохраняют положение прокрутки, выбранное читателем.
 
 Пользовательский текст, delta, названия историй и сообщения ошибок
 выводятся как текст в шаблонах Svelte. UUID диалога в хранилище вкладки
 служит для навигации. Backend проверяет владельца при каждом чтении
-истории и подключении к потоку. Текстовые черновики и частичные ответы
-хранятся в памяти страницы. У `ready` нет признака активного запуска. Если
-запрос выполняется в другой вкладке, первая узнает о нём из новых событий
-генерации или по сохранённым сообщениям.
+истории и подключении к потоку. Неотправленные черновики хранятся в памяти страницы.
+Вкладка удаляет сохранённый запрос после завершения генерации. У `ready` нет
+признака активного запуска. Если запрос выполняется в другой вкладке, сохранённое сообщение можно получить
+по `message_end` или при следующем чтении истории.
 
 ## Наблюдаемость и lifecycle
 
-Сервис журналирует создание диалога, отказ в доступе к чужому диалогу
-(`dialog.access.denied` с `dialog_id`, `user_id`, `outcome="foreign"`;
-в HTTP-ответе он неотличим от отсутствующего диалога), принятие запроса, начало и завершение
-фонового запуска, сохранение истории, отмену и тип ошибки с привязкой к
-`dialog_id`. Сохранение черновика журналируется как `dialog.persisted`,
-удаление — как `dialog.deleted` (`dialog_id`, `user_id`, `draft`), истечение
-черновика — как `dialog.draft.expired`, а ошибка хранилища на HTTP-пути — как
-`dialog.storage.unavailable` с `error_type`. Вместе с событиями runtime это позволяет увидеть каждую итерацию и
-статус инструмента. Текст запроса, заголовки, курсоры, история, ответы, tool payload, секреты и
-текст исключения не журналируются.
+Сервис журналирует создание и удаление диалога, принятие запроса, сохранение
+истории и итог фоновой задачи с `dialog_id`. Сбой публикации или чтения Redis
+отмечается `dialog.stream.publish_failed` или `dialog.stream.read_failed`.
+Текст запроса, заголовки, курсоры, история, ответы, tool payload, секреты и текст
+исключения не журналируются.
 
 При штатном shutdown сервис прекращает принимать новые запросы, отменяет все
 отслеживаемые фоновые задачи и ожидает их завершения, после чего вызывает
 `DialogEventBroker.shutdown()`. Брокер закрывает подписки и разблокирует
-ожидающих потребителей. Повторные unsubscribe и shutdown безопасны. История
-диалогов хранится в PostgreSQL, а очереди запусков и SSE-события находятся
-только в памяти процесса и после перезапуска теряются.
+ожидающих потребителей. Повторные unsubscribe и shutdown безопасны. Очередь
+вычисления агента живёт в процессе. История и состояние запусков находятся в
+PostgreSQL. Redis хранит фрагменты в пределах заданного срока и размера.
 
 ## Где искать подробности
 
+- [Возобновляемая доставка через Redis Streams](../specs/changes/redis-dialog-streams/spec.md)
 - [спецификация](../specs/changes/agent-dialog-api/spec.md);
 - [план](../specs/changes/agent-dialog-api/plan.md);
 - [результат проверки](../specs/changes/agent-dialog-api/verification.md);

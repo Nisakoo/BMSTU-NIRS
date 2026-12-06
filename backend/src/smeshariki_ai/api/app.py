@@ -13,6 +13,7 @@ from fastapi import (
     Cookie,
     Depends,
     FastAPI,
+    Header,
     HTTPException,
     Request,
     Response,
@@ -37,6 +38,7 @@ from smeshariki_ai.api.schemas import (
     DialogListResponse,
     DialogMessageResponse,
     DialogMessagesResponse,
+    DialogRunResponse,
     DialogSummaryResponse,
     FeedbackRequest,
     ReportNewsItem,
@@ -52,6 +54,7 @@ from smeshariki_ai.application import (
     AgentService,
     AgentServiceUnavailableError,
     DialogEvent,
+    DialogEventStoreUnavailableError,
     DialogEventType,
 )
 from smeshariki_ai.auth import (
@@ -101,6 +104,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
+            await agent_service.startup()
             if speech_service is not None:
                 await speech_service.startup()
             yield
@@ -164,8 +168,6 @@ def create_app(
         response_class=Response,
     )
     async def delete_dialog(user: CurrentUser, dialog_id: UUID) -> Response:
-        if speech_service is not None:
-            await speech_service.delete_dialog_audio(user.id, dialog_id)
         with _dialog_errors():
             await agent_service.delete_dialog(user.id, dialog_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -216,16 +218,31 @@ def create_app(
         user: CurrentUser,
         dialog_id: UUID,
         request: Request,
+        run_id: Annotated[UUID | None, Header(alias="X-Run-ID")] = None,
     ) -> Response:
         body = await _read_body(request, SubmitMessageRequest)
         with _dialog_errors():
-            await agent_service.submit(
+            accepted = await agent_service.submit(
                 user.id,
                 dialog_id,
                 UserRequest(content=body.request, reading_minutes=body.reading_minutes),
+                run_id=run_id,
             )
 
-        return Response(status_code=status.HTTP_202_ACCEPTED)
+        return Response(
+            status_code=status.HTTP_202_ACCEPTED, headers={"X-Run-ID": str(accepted)}
+        )
+
+    @router.get("/dialogs/{dialog_id}/runs/{run_id}", response_model=DialogRunResponse)
+    async def dialog_run(
+        user: CurrentUser, dialog_id: UUID, run_id: UUID, response: Response
+    ) -> DialogRunResponse:
+        with _dialog_errors():
+            run = await agent_service.run_status(user.id, dialog_id, run_id)
+        response.headers["Cache-Control"] = "no-store"
+        return DialogRunResponse(
+            run_id=run.run_id, status=run.status, message_id=run.message_id
+        )
 
     @router.post(
         "/dialogs/{dialog_id}/messages/{message_id}/audio",
@@ -379,23 +396,33 @@ def create_app(
         dialog_id: UUID,
         request: Request,
         access_token: Annotated[str | None, Cookie(alias=ACCESS_COOKIE)] = None,
+        last_event_id: Annotated[str | None, Header()] = None,
+        after: str | None = None,
     ) -> StreamingResponse:
         with _dialog_errors():
-            subscription = await agent_service.subscribe(user.id, dialog_id)
+            subscription = await agent_service.subscribe(
+                user.id, dialog_id, last_event_id=last_event_id or after
+            )
 
         async def generate_events() -> AsyncIterator[str]:
             try:
+                loop = asyncio.get_running_loop()
+                next_heartbeat = loop.time() + heartbeat_seconds
                 yield _format_sse(
                     "ready",
                     {"dialog_id": str(dialog_id)},
                 )
                 while True:
                     try:
-                        event = await asyncio.wait_for(
-                            subscription.receive(),
-                            timeout=heartbeat_seconds,
-                        )
+                        async with asyncio.timeout_at(next_heartbeat):
+                            event = await subscription.receive()
                     except TimeoutError:
+                        event = None
+                    else:
+                        if event is None:
+                            return
+
+                    if event is None or loop.time() >= next_heartbeat:
                         # The router dependency guarantees the service and token.
                         if not await _session_is_active(
                             request.app.state.auth_service,
@@ -403,12 +430,19 @@ def create_app(
                             dialog_id,
                         ):
                             return
-                        yield ": keep-alive\n\n"
-                        continue
+                        next_heartbeat = loop.time() + heartbeat_seconds
 
                     if event is None:
-                        return
-                    yield _format_dialog_event(event)
+                        yield ": keep-alive\n\n"
+                    else:
+                        yield _format_dialog_event(event)
+            except DialogEventStoreUnavailableError:
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "dialog.stream.read_failed",
+                    dialog_id=str(dialog_id),
+                )
             finally:
                 await agent_service.unsubscribe(subscription)
 
@@ -458,7 +492,11 @@ def _dialog_errors() -> Iterator[None]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Voiceover is unavailable.",
         ) from error
-    except (AgentServiceUnavailableError, DialogStoreUnavailableError) as error:
+    except (
+        AgentServiceUnavailableError,
+        DialogStoreUnavailableError,
+        DialogEventStoreUnavailableError,
+    ) as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Agent service is unavailable.",
@@ -532,9 +570,16 @@ def _format_dialog_event(event: DialogEvent) -> str:
         data = {"message_id": event.message_id}
     else:
         data = {}
-    return _format_sse(event.type.value, data)
+    if event.run_id is not None:
+        data["run_id"] = str(event.run_id)
+    if event.delta_index is not None:
+        data["delta_index"] = event.delta_index
+    return _format_sse(event.type.value, data, event_id=event.stream_id)
 
 
-def _format_sse(event: str, data: dict[str, str | int]) -> str:
+def _format_sse(
+    event: str, data: dict[str, str | int], *, event_id: str | None = None
+) -> str:
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    return f"event: {event}\ndata: {payload}\n\n"
+    prefix = f"id: {event_id}\n" if event_id is not None else ""
+    return f"{prefix}event: {event}\ndata: {payload}\n\n"
