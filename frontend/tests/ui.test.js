@@ -25,6 +25,11 @@ function fire(target, type, options = {}) {
   flushSync();
   return settle();
 }
+function clickAccountAction(ui, action) {
+  if (ui.accountPanel.hidden) void fire(ui.accountTrigger, "click");
+  return fire(action, "click");
+}
+
 function input(target, value) {
   target.value = value;
   void fire(target, "input");
@@ -281,6 +286,8 @@ async function setup(submitResponse, {
     prompt,
     send,
     notice,
+    accountTrigger: get("#saiAccountTrigger"),
+    accountPanel: get("#saiAccount"),
     logout: get("#saiLogout"),
     get messages() { return get("#saiMessages"); },
     krosh: () => all(".sai-krosh"),
@@ -610,7 +617,7 @@ test("an SSE error while the browser reconnects keeps the same connection", asyn
 
 test("logout ends the session, closes the stream and opens the login page", async () => {
   const ui = await setup(deferred());
-  await fire(ui.logout, "click");
+  await clickAccountAction(ui, ui.logout);
   await settle();
 
   assert.deepEqual(ui.authRequests.slice(1), ["/api/v1/auth/logout"]);
@@ -621,8 +628,8 @@ test("logout ends the session, closes the stream and opens the login page", asyn
 test("logout locks the button and ignores repeated clicks", async () => {
   const response = deferred();
   const ui = await setup(deferred(), { logoutResponse: response.promise });
-  fire(ui.logout, "click");
-  fire(ui.logout, "click");
+  clickAccountAction(ui, ui.logout);
+  clickAccountAction(ui, ui.logout);
   assert.equal(ui.logout.disabled, true);
   response.resolve({ status: 204 });
   await settle();
@@ -634,7 +641,7 @@ test("logout locks the button and ignores repeated clicks", async () => {
 test("logout cancels a pending dialog retry", async () => {
   const ui = await setup(deferred(), { createStatus: 503 });
   assert.equal(ui.timers.size, 1);
-  await fire(ui.logout, "click");
+  await clickAccountAction(ui, ui.logout);
   await settle();
 
   assert.equal(ui.timers.size, 0);
@@ -647,7 +654,7 @@ test("a failed logout keeps the chat and lets the user try again", async () => {
     () => Promise.reject(new TypeError("Failed to fetch")),
   ]) {
     const ui = await setup(deferred(), { logoutResponse: { then: (...args) => respond().then(...args) } });
-    await fire(ui.logout, "click");
+    await clickAccountAction(ui, ui.logout);
     await settle();
 
     assert.deepEqual(ui.redirects, []);
@@ -1552,9 +1559,36 @@ test("the reason other needs a comment, other reasons do not", async () => {
 });
 
 
+test("account menu shows the login initials and dismisses by escape or outside interaction", async () => {
+  const ui = await setup(deferred(), { user: { ...USER, login: "daniil.paronko" } });
+  const { accountTrigger, accountPanel } = ui;
+  assert.equal(accountPanel.hidden, true);
+  assert.equal(accountTrigger.querySelector(".sai-user-avatar").textContent, "DP");
+
+  await fire(accountTrigger, "click");
+  assert.equal(accountTrigger.getAttribute("aria-expanded"), "true");
+  assert.match(accountPanel.textContent, /daniil\.paronko/);
+  ui.settingsButton.focus();
+  await fire(ui.settingsButton, "keydown", { key: "Escape" });
+  assert.equal(accountPanel.hidden, true);
+  assert.equal(ui.document.activeElement, accountTrigger);
+
+  await fire(accountTrigger, "click");
+  await fire(ui.title, "click");
+  assert.equal(accountPanel.hidden, true);
+  assert.equal(accountTrigger.getAttribute("aria-expanded"), "false");
+
+  await fire(accountTrigger, "click");
+  ui.prompt.focus();
+  flushSync();
+  assert.equal(accountPanel.hidden, true);
+});
+
 test("an administrator gets a link back to the admin panel", async () => {
   const ui = await setup(deferred(), { user: { id: "admin-1", login: "sovunya", role: "admin" } });
 
+  await fire(ui.accountTrigger, "click");
+  assert.equal(ui.accountPanel.hidden, false);
   assert.equal(ui.adminLink.hidden, false);
   assert.equal(ui.adminLink.getAttribute("href"), "/admin/");
 });
@@ -1573,7 +1607,7 @@ function fillPassword(ui, current = "carrot123", next = "radish456", repeat = ne
   ui.repeatPassword.value = repeat;
 }
 
-test("the gear opens settings and the window closes by button, escape or backdrop", async () => {
+test("account settings close by button, escape or backdrop and restore focus", async () => {
   const ui = await setup(deferred());
   assert.equal(ui.settings.hidden, true);
 
@@ -1582,17 +1616,16 @@ test("the gear opens settings and the window closes by button, escape or backdro
     () => fire(ui.document, "keydown", { key: "Escape" }),
     () => fire(ui.settings, "click", { target: ui.settings }),
   ]) {
-    fire(ui.settingsButton, "click");
+    clickAccountAction(ui, ui.settingsButton);
     assert.equal(ui.settings.hidden, false);
-    assert.equal(ui.settingsButton.getAttribute("aria-expanded"), "true");
+    assert.equal(ui.accountPanel.hidden, true);
     await settle();
   assert.equal(ui.document.activeElement, ui.currentPassword);
     fillPassword(ui);
     await close();
     assert.equal(ui.settings.hidden, true);
-    assert.equal(ui.settingsButton.getAttribute("aria-expanded"), "false");
     await settle();
-  assert.equal(ui.document.activeElement, ui.settingsButton);
+  assert.equal(ui.document.activeElement, ui.accountTrigger);
     assert.deepEqual(
       [ui.currentPassword.value, ui.newPassword.value, ui.repeatPassword.value],
       ["", "", ""],
@@ -1603,7 +1636,7 @@ test("the gear opens settings and the window closes by button, escape or backdro
 
 test("the password form checks its fields before sending anything", async () => {
   const ui = await setup(deferred());
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   const cases = [
     [["", "radish456", "radish456"], "Пароль должен быть от 8 до 128 символов"],
     [["carrot123", "short", "short"], "Пароль должен быть от 8 до 128 символов"],
@@ -1623,7 +1656,7 @@ test("the password form checks its fields before sending anything", async () => 
 
 test("a changed password clears the fields and says other devices sign in again", async () => {
   const ui = await setup(deferred());
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   fillPassword(ui);
 
   await fire(ui.passwordForm, "submit");
@@ -1654,7 +1687,7 @@ test("a wrong current password is cleared and focused", async () => {
   const ui = await setup(deferred(), {
     passwordResponses: [{ status: 400, body: { error: "wrong_password" } }],
   });
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   fillPassword(ui);
 
   await fire(ui.passwordForm, "submit");
@@ -1679,7 +1712,7 @@ test("every other password answer gets its own message", async () => {
 
   for (const [answer, message] of cases) {
     const ui = await setup(deferred(), { passwordResponses: [answer] });
-    fire(ui.settingsButton, "click");
+    clickAccountAction(ui, ui.settingsButton);
     fillPassword(ui);
     await fire(ui.passwordForm, "submit");
     await settle();
@@ -1691,7 +1724,7 @@ test("every other password answer gets its own message", async () => {
 test("the settings window is locked while the password is saved", async () => {
   const answer = deferred();
   const ui = await setup(deferred(), { passwordResponses: [answer.promise] });
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   fillPassword(ui);
 
   const pending = fire(ui.passwordForm, "submit");
@@ -1717,7 +1750,7 @@ test("a 401 on password change refreshes the session and retries once", async ()
     refreshStatuses: [200],
     passwordResponses: [{ status: 401, body: { error: "unauthorized" } }, { status: 204 }],
   });
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   fillPassword(ui);
 
   await fire(ui.passwordForm, "submit");
@@ -1736,7 +1769,7 @@ test("a password change without a session opens the login page", async () => {
     refreshStatuses: [401],
     passwordResponses: [{ status: 401, body: { error: "unauthorized" } }],
   });
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   fillPassword(ui);
 
   await fire(ui.passwordForm, "submit");
@@ -1756,7 +1789,7 @@ test("settings keep the answer streaming and the dialog connected", async () => 
   ui.source.emit("message_start");
   ui.source.emit("message_delta", { delta: "Жил-был" });
 
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   fillPassword(ui);
   await fire(ui.passwordForm, "submit");
   await settle();
@@ -1772,7 +1805,7 @@ test("settings keep the answer streaming and the dialog connected", async () => 
 test("passwords never reach browser storage", async () => {
   const ui = await setup(deferred());
   const writes = vi.spyOn(Storage.prototype, "setItem");
-  fire(ui.settingsButton, "click");
+  clickAccountAction(ui, ui.settingsButton);
   fillPassword(ui);
   await fire(ui.passwordForm, "submit");
   assert.equal(writes.mock.calls.length, 0);
@@ -2231,10 +2264,10 @@ test("F5 coalesces an end observed while a transcript already contains that comm
 
 test("explicit logout forgets the open dialog only after success", async () => {
   const failed = await setup(deferred(), { createdId: freshId, logoutResponse: Promise.resolve({ status: 503 }) });
-  await fire(failed.logout, "click");
+  await clickAccountAction(failed, failed.logout);
   assert.equal(sessionStorage.getItem(sessionKey), freshId);
   const ui = await setup(deferred(), { preserveSession: true, transcripts: { [freshId]: transcript(null, []) } });
-  await fire(ui.logout, "click");
+  await clickAccountAction(ui, ui.logout);
   assert.equal(sessionStorage.getItem(sessionKey), null);
 });
 

@@ -2,9 +2,11 @@
   import { onMount, tick } from 'svelte';
   import type { createLogin } from './model';
   import friends from '../../static/characters/smeshariki.png';
+  import { BrandMark } from '../../shared/ui/brand';
   import './login.css';
 
   let { model }: { model: ReturnType<typeof createLogin> } = $props();
+  let night = $state(false);
   let registering = $derived($model.mode === 'register');
   let loginInput: HTMLInputElement;
   let passwordInput: HTMLInputElement;
@@ -30,30 +32,13 @@
 </script>
 
 <main class="auth">
-  <section class="auth-scene">
-    <div class="auth-moon" aria-hidden="true"></div>
-
-    <div class="auth-landscape" aria-hidden="true">
-      <svg viewBox="0 0 1200 430" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="authHillBack" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d5a4c"/><stop offset="1" stop-color="#123b34"/></linearGradient>
-          <linearGradient id="authHillMid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#246b55"/><stop offset="1" stop-color="#174738"/></linearGradient>
-          <linearGradient id="authGrass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d7a57"/><stop offset=".62" stop-color="#225e47"/><stop offset="1" stop-color="#153f34"/></linearGradient>
-          <filter id="authGlow" x="-200%" y="-200%" width="400%" height="400%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        </defs>
-        <path d="M0 191 C118 132 224 137 338 189 C451 240 551 170 671 160 C815 149 901 229 1018 196 C1087 176 1143 153 1200 171 L1200 430 L0 430 Z" fill="url(#authHillBack)"/>
-        <path d="M0 244 C146 183 253 197 384 246 C523 299 609 216 752 211 C899 206 994 279 1200 221 L1200 430 L0 430 Z" fill="url(#authHillMid)"/>
-        <path d="M0 286 C198 243 340 266 503 301 C667 337 820 275 983 274 C1085 274 1148 289 1200 306 L1200 430 L0 430 Z" fill="url(#authGrass)"/>
-        <g fill="#fff" opacity=".92">
-          <g transform="translate(178 350)"><circle cx="0" cy="-7" r="5"/><circle cx="7" cy="0" r="5"/><circle cx="0" cy="7" r="5"/><circle cx="-7" cy="0" r="5"/><circle cx="0" cy="0" r="4" fill="#ffd84d"/></g>
-          <g transform="translate(801 370) scale(.9)"><circle cx="0" cy="-7" r="5"/><circle cx="7" cy="0" r="5"/><circle cx="0" cy="7" r="5"/><circle cx="-7" cy="0" r="5"/><circle cx="0" cy="0" r="4" fill="#ffd84d"/></g>
-          <g transform="translate(1090 382) scale(.75)"><circle cx="0" cy="-7" r="5"/><circle cx="7" cy="0" r="5"/><circle cx="0" cy="7" r="5"/><circle cx="-7" cy="0" r="5"/><circle cx="0" cy="0" r="4" fill="#ffd84d"/></g>
-        </g>
-        <g fill="#ffe775" filter="url(#authGlow)"><circle cx="144" cy="304" r="2.2"/><circle cx="338" cy="327" r="2"/><circle cx="781" cy="312" r="2.1"/><circle cx="1077" cy="320" r="2.2"/></g>
-      </svg>
+  <section class="auth-scene" class:auth-night={night}>
+    <div class="auth-topbar">
+      <a class="auth-brand" href="/" aria-label="Смешарики AI"><BrandMark /></a>
+      <button class="auth-scene-toggle" type="button" aria-pressed={night} onclick={() => night = !night}>
+        <span aria-hidden="true">☾</span> Ночной фон
+      </button>
     </div>
-
-    <a class="auth-brand" href="/"><span class="auth-mark" aria-hidden="true">✦</span>Смешарики AI</a>
 
     <div class="auth-layout">
       <div class="auth-side">

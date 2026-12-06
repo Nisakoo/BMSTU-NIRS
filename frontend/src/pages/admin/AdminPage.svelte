@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { BrandMark } from "../../shared/ui/brand";
   import { onMount } from "svelte";
   import { PERIODS } from "../../entities/admin";
   import { PasswordSettings } from "../../features/password";
@@ -28,10 +29,10 @@
 <div class="adm-ambient adm-ambient-two" aria-hidden="true"></div>
 <div class="adm-shell">
   <aside class="adm-sidebar">
-    <a class="adm-brand" href="/admin/" aria-label="Смешарики AI — панель администратора">
-      <span class="adm-brand-mark" aria-hidden="true">✦</span>
-      <span><strong>Смешарики AI</strong><small>панель администратора</small></span>
-    </a>
+    <div class="adm-brand">
+      <BrandMark />
+      <small>панель администратора</small>
+    </div>
     <Navigation newCount={$model.user ? $reports.newCount : 0} />
     <div class="adm-sidebar-foot">
       <a class="adm-chat-link" href="/">Пользовательский чат <span aria-hidden="true">↗</span></a>

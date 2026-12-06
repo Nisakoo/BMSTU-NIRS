@@ -42,18 +42,8 @@ button,textarea{font:inherit}
 }
 .sai-brand{
   display:inline-flex;align-items:center;gap:10px;
-  padding:0 4px;
   color:var(--sai-ink);
   font-size:16px;font-weight:900;
-  text-decoration:none;
-}
-.sai-mark{
-  width:38px;height:38px;flex:0 0 auto;
-  display:grid;place-items:center;
-  border-radius:14px;
-  background:linear-gradient(145deg,#1d729f,#4fc6f4);
-  box-shadow:0 8px 20px rgba(54,174,225,.22);
-  color:#fff;font-size:17px;
 }
 .sai-new{
   height:46px;
@@ -168,65 +158,92 @@ button,textarea{font:inherit}
   font:750 13px Inter,system-ui,sans-serif;
   cursor:pointer;
 }
-/* Обратный путь в панель — только для администратора */
-.sai-admin-link{
-  display:flex;align-items:center;justify-content:center;gap:8px;
-  height:40px;margin-top:14px;
-  border:1px solid #2b4d68;border-radius:12px;
-  color:#b9cbdc;text-decoration:none;
-  font:750 14px Inter,system-ui,sans-serif;
-  transition:color .15s,border-color .15s;
-}
-.sai-admin-link:hover{color:#fff;border-color:#3d6a8d}
-.sai-admin-link:focus-visible{outline:2px solid var(--sai-blue);outline-offset:2px}
-.sai-user{
-  display:flex;align-items:center;gap:10px;
-  margin-top:14px;
-  padding:12px 4px 0;
-  border-top:1px solid var(--sai-line);
-}
-.sai-user-avatar{
-  width:38px;height:38px;flex:0 0 auto;
-  display:grid;place-items:center;
-  border-radius:50%;
-  background:#1a3a55;
-  color:var(--sai-blue);font-size:17px;
-}
-.sai-user-login{
-  min-width:0;flex:1;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font:750 16px Inter,system-ui,sans-serif;
-}
-.sai-logout{
-  flex:0 0 auto;
-  height:40px;
-  display:flex;align-items:center;gap:6px;
-  padding:0 12px 0 10px;
-  border:1px solid #2b4d68;border-radius:12px;
-  background:transparent;
-  color:#b9cbdc;
-  font:750 14.5px Inter,system-ui,sans-serif;
-  cursor:pointer;
-}
-.sai-logout svg{width:17px;height:17px;flex:0 0 auto}
-.sai-logout:hover,.sai-history-retry:hover{color:#fff;border-color:#3d6a8d}
+.sai-history-retry:hover{color:#fff;border-color:#3d6a8d}
 .sai-backdrop{display:none;border:0;padding:0}
 
-/* «Настройки» над чертой строки пользователя, как ссылка в панель */
-.sai-settings-button{
-  display:flex;align-items:center;justify-content:center;gap:8px;
-  width:100%;height:40px;margin-top:14px;
-  padding:0 12px;
-  border:1px solid #2b4d68;border-radius:12px;
-  background:transparent;
-  color:#b9cbdc;
-  font:750 14px Inter,system-ui,sans-serif;
-  cursor:pointer;
-  transition:color .15s,border-color .15s;
+.sai-account{
+  position:relative;
+  flex:none;
+  margin-top:14px;
+  padding-top:12px;
+  border-top:1px solid var(--sai-line);
+  font-family:Inter,system-ui,sans-serif;
 }
-.sai-admin-link:not([hidden]) + .sai-settings-button{margin-top:8px}
-.sai-settings-button svg{width:17px;height:17px;flex:0 0 auto}
-.sai-settings-button:hover,.sai-settings-button[aria-expanded="true"]{color:#fff;border-color:#3d6a8d}
+.sai-account-trigger,
+.sai-account-action{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  border:0;
+  border-radius:10px;
+  background:transparent;
+  color:inherit;
+  text-align:left;
+  text-decoration:none;
+  cursor:pointer;
+}
+.sai-account-trigger{
+  min-height:48px;
+  padding:5px 9px;
+}
+.sai-account-trigger:hover,
+.sai-account-trigger[aria-expanded="true"],
+.sai-account-action:hover:not(:disabled){background:#1c3650}
+.sai-user-avatar{
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  flex:none;
+  border-radius:50%;
+  background:linear-gradient(145deg,hsl(var(--avatar-hue) 43% 31%),hsl(var(--avatar-hue) 39% 22%));
+  box-shadow:inset 0 0 0 1px hsl(var(--avatar-hue) 55% 66% / .4);
+  color:hsl(var(--avatar-hue) 83% 92%);
+  font-size:13px;
+  font-weight:800;
+}
+.sai-user-login,
+.sai-account-name strong{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.sai-user-login{flex:1;font-size:14px;font-weight:750}
+.sai-account-chevron{width:16px;height:16px;flex:none;color:#aec4db}
+.sai-account-trigger[aria-expanded="true"] .sai-account-chevron{transform:rotate(180deg)}
+.sai-account-panel{
+  position:absolute;
+  inset-inline:0;
+  bottom:calc(100% + 2px);
+  max-height:calc(100dvh - 100px);
+  overflow:auto;
+  padding:8px;
+  border:1px solid #34536e;
+  border-radius:16px;
+  background:#12263d;
+  box-shadow:0 14px 32px #020a16a6;
+}
+.sai-account-identity{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:7px 8px 12px;
+  margin-bottom:5px;
+  border-bottom:1px solid #294762;
+}
+.sai-account-name{display:grid;gap:2px;min-width:0}
+.sai-account-name strong{font-size:14px}
+.sai-account-name > span{color:#aec4db;font-size:12px}
+.sai-account-action{
+  min-height:42px;
+  padding:6px 8px;
+  font-size:14px;
+  font-weight:650;
+}
+.sai-account-action svg{width:18px;height:18px;flex:none;color:#aec4db}
+.sai-logout{color:#ffd1da}
+.sai-logout svg{color:inherit}
 
 /* Окно настроек поверх всего приложения */
 .sai-settings{

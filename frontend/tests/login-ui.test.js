@@ -71,6 +71,19 @@ test("page starts in login mode and stays for a guest", async () => {
   assert.equal(elements.authSubmit.disabled, false);
 });
 
+test("night background can be toggled without resetting the login form", async () => {
+  const { elements } = await mount();
+  const toggle = document.querySelector(".auth-scene-toggle");
+  elements.authLogin.value = "krosh";
+
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  flushSync(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(elements.authLogin.value, "krosh");
+  flushSync(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+});
+
 test("an existing session redirects to the chat", async () => {
   const { navigations } = await mount({ me: () => Promise.resolve(USER) });
 

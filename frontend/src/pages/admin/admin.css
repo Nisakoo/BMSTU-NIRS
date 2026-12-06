@@ -133,39 +133,19 @@ body {
 }
 
 .adm-brand {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  color: inherit;
-  text-decoration: none;
-}
-
-.adm-brand-mark {
   display: grid;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  border: 1px solid rgba(98, 201, 255, .42);
-  border-radius: 14px;
-  place-items: center;
-  color: #06111e;
-  background: linear-gradient(145deg, #b8ecff, var(--adm-blue));
-  box-shadow: 0 8px 24px rgba(98, 201, 255, .2);
-  font-size: 19px;
-}
-
-.adm-brand strong,
-.adm-brand small {
-  display: block;
-}
-
-.adm-brand strong {
-  letter-spacing: -.02em;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: 8px;
   font-size: 15px;
 }
 
+.adm-brand > :first-child {
+  grid-row: span 2;
+}
+
 .adm-brand small {
-  margin-top: 3px;
   color: var(--adm-muted);
   font-size: 11px;
   font-weight: 600;
@@ -1189,12 +1169,6 @@ button:focus-visible {
     border-radius: 22px;
   }
 
-  .adm-brand-mark {
-    width: 38px;
-    height: 38px;
-    flex-basis: 38px;
-  }
-
   .adm-nav {
     grid-column: 1 / -1;
     display: flex;
@@ -1260,7 +1234,7 @@ button:focus-visible {
     border-radius: 19px;
   }
 
-  .adm-brand strong {
+  .adm-brand {
     font-size: 13px;
   }
 
