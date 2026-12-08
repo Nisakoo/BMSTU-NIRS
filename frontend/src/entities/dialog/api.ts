@@ -1,4 +1,4 @@
-import type { DialogSummary, DialogMessage, DialogEventType, DialogRun, DialogRunStatus, ReportNewsItem, StoryRef, StoryVersion } from "./model";
+import type { DialogSummary, DialogMessage, DialogEventType, DialogRun, DialogRunStatus, ReportNewsItem, StoryRef, StorySummary, StoryVersion } from "./model";
 
 const EVENT_SOURCE_CLOSED = 2;
 
@@ -197,13 +197,47 @@ export class AgentApi {
     };
   }
 
-  async listStories(): Promise<StoryRef[]> {
-    const body = await this.#readJson("/api/v1/stories", { notFound: false });
+  async listStories({ pinned = false }: { pinned?: boolean } = {}): Promise<StorySummary[]> {
+    const body = await this.#readJson(pinned ? "/api/v1/stories?pinned=true" : "/api/v1/stories", { notFound: false });
     if (!Array.isArray(body)) throw new AgentApiError("invalid_response");
     return body.map((item: unknown) => {
-      const latest = isObject(item) ? readStoryRef(item.latest) : undefined;
+      if (!isObject(item) || typeof item.updated_at !== "string") {
+        throw new AgentApiError("invalid_response");
+      }
+      const latest = readStoryRef(item.latest);
       if (!latest) throw new AgentApiError("invalid_response");
-      return latest;
+      if (item.pinned_version_id !== null && typeof item.pinned_version_id !== "string") {
+        throw new AgentApiError("invalid_response");
+      }
+      let pinnedRef: StoryRef | null = null;
+      if (item.pinned !== null && item.pinned !== undefined) {
+        const parsed = readStoryRef(item.pinned);
+        if (!parsed) throw new AgentApiError("invalid_response");
+        pinnedRef = parsed;
+      }
+      if (item.pinned_at !== undefined && item.pinned_at !== null && typeof item.pinned_at !== "string") {
+        throw new AgentApiError("invalid_response");
+      }
+      return {
+        latest,
+        updatedAt: item.updated_at,
+        pinnedVersionId: item.pinned_version_id,
+        pinned: pinnedRef,
+        pinnedAt: item.pinned_at ?? null,
+      };
+    });
+  }
+
+  async getStoryVersions(storyId: string): Promise<StoryRef[]> {
+    const body = await this.#readJson(
+      `/api/v1/stories/${encodeURIComponent(storyId)}/versions`,
+      { notFound: true },
+    );
+    if (!Array.isArray(body)) throw new AgentApiError("invalid_response");
+    return body.map((item: unknown) => {
+      const ref = readStoryRef(item);
+      if (!ref) throw new AgentApiError("invalid_response");
+      return ref;
     });
   }
 
@@ -214,22 +248,55 @@ export class AgentApi {
     );
     const ref = readStoryRef(body);
     if (!isObject(body) || !ref || ref.storyId !== storyId || ref.versionId !== versionId
-      || typeof body.text !== "string" || (body.format !== "plain_text" && body.format !== "markdown")) {
+      || typeof body.text !== "string" || (body.format !== "plain_text" && body.format !== "markdown")
+      || (body.pinned_version_id !== undefined && body.pinned_version_id !== null && typeof body.pinned_version_id !== "string")) {
       throw new AgentApiError("invalid_response");
     }
-    return { ...ref, text: body.text, format: body.format };
+    return { ...ref, text: body.text, format: body.format, pinnedVersionId: body.pinned_version_id ?? null };
+  }
+
+  async pinStoryVersion(storyId: string, versionId: string) {
+    await this.#sendNoContent(
+      `/api/v1/stories/${encodeURIComponent(storyId)}/versions/${encodeURIComponent(versionId)}/pin`,
+      "PUT",
+      "pin_failed",
+    );
+  }
+
+  async unpinStory(storyId: string) {
+    await this.#sendNoContent(
+      `/api/v1/stories/${encodeURIComponent(storyId)}/pin`,
+      "DELETE",
+      "unpin_failed",
+    );
+  }
+
+  async deleteStory(storyId: string) {
+    await this.#sendNoContent(
+      `/api/v1/stories/${encodeURIComponent(storyId)}`,
+      "DELETE",
+      "delete_failed",
+    );
   }
 
   async deleteDialog(dialogId: string) {
+    await this.#sendNoContent(
+      `/api/v1/dialogs/${encodeURIComponent(dialogId)}`,
+      "DELETE",
+      "delete_failed",
+    );
+  }
+
+  async #sendNoContent(url: string, method: string, errorCode: string) {
     let response;
     try {
-      response = await this.fetchImpl(`/api/v1/dialogs/${encodeURIComponent(dialogId)}`, { method: "DELETE" });
+      response = await this.fetchImpl(url, { method });
     } catch {
-      throw new AgentApiError("delete_failed");
+      throw new AgentApiError(errorCode);
     }
     if (response.status === 401) throw new AgentApiError("unauthorized");
     if (response.status === 404) throw new AgentApiError("not_found");
-    if (response.status !== 204) throw new AgentApiError("delete_failed");
+    if (response.status !== 204) throw new AgentApiError(errorCode);
   }
 
   async setFeedback(dialogId: string, messageId: number, score: number) {

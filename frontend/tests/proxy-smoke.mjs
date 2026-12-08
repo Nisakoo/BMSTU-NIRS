@@ -33,7 +33,7 @@ try {
   await vite.listen();
   const base = `http://127.0.0.1:${vite.httpServer.address().port}`;
 
-  for (const [path, entry] of [["/", "chat"], ["/admin/", "admin"], ["/login/", "login"]]) {
+  for (const [path, entry] of [["/", "chat"], ["/shelf/", "shelf"], ["/admin/", "admin"], ["/login/", "login"]]) {
     const page = await fetch(base + path);
     assert.equal(page.status, 200);
     const html = await page.text();

@@ -577,16 +577,17 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     void withSession(() => api.markReportNewsSeen(ids)).catch(() => {});
   }
 
-  async function start() {
+  async function start({ openStories = false }: { openStories?: boolean } = {}): Promise<void> {
     const session = await checkSession(auth);
     if (disposed) return;
     if (session.status === SESSION.ANONYMOUS) return login();
     if (session.status === SESSION.UNAVAILABLE) {
       notify("Не удалось подключиться. Скоро попробуем ещё раз", "error");
-      return retry(start);
+      return retry(() => start({ openStories }));
     }
     dispatch({ type: "session", user: session.user });
     void list();
+    if (openStories) void listStories();
     const saved = selectedDialog(session.user.id);
     if (saved) await restore(saved);
     else await create();
@@ -631,8 +632,50 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     return request;
   }
 
+  function listVersions(storyId: string) {
+    return withSession(() => api.getStoryVersions(storyId));
+  }
+
+  async function pinStory(story: StoryRef) {
+    await withSession(() => api.pinStoryVersion(story.storyId, story.versionId));
+    if (!disposed) {
+      dispatch({
+        type: "story-pin-updated",
+        storyId: story.storyId,
+        pinned: story,
+        pinnedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  async function unpinStory(storyId: string) {
+    await withSession(() => api.unpinStory(storyId));
+    if (!disposed) {
+      dispatch({ type: "story-pin-updated", storyId, pinned: null, pinnedAt: null });
+    }
+  }
+
+  async function deleteStory(storyId: string) {
+    if (disposed || getState().deletingStoryId !== null) return false;
+    dispatch({ type: "story-deleting", id: storyId });
+    try {
+      await withSession(() => api.deleteStory(storyId));
+    } catch (error) {
+      if (disposed) return false;
+      if (errorCode(error) !== "not_found") {
+        dispatch({ type: "story-deleting", id: null });
+        notify("Не удалось удалить сказку", "error");
+        return false;
+      }
+    }
+    if (disposed) return false;
+    ++libraryRequest;
+    dispatch({ type: "story-deleted", id: storyId });
+    return true;
+  }
+
   return { store, chooseVoice, start, destroy, list, listStories, open, create, remove, submit, logout, dismissNews, actions,
     isUnloading: () => disposed,
-    readStory,
+    readStory, listVersions, pinStory, unpinStory, deleteStory,
     changePassword: (values: PasswordChange) => withSession(() => auth.changePassword(values)) };
 }

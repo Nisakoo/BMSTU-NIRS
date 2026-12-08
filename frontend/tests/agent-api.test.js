@@ -517,3 +517,79 @@ test("getMessages exposes audio availability and defaults it to false", async ()
   const history = await api.getMessages("d");
   assert.deepEqual(history.messages.map(message => message.audioVoices), [["aidar"], []]);
 });
+
+test("listStories loads all or pinned stories with full metadata", async () => {
+  const calls = [];
+  const latest = { story_id: "s-1", version_id: "v-2", number: 2, title: "Звезда 2" };
+  const pinned = { story_id: "s-1", version_id: "v-1", number: 1, title: "Звезда 1" };
+  const { api } = apiWith((...args) => {
+    calls.push(args);
+    return response(200, [{
+      latest,
+      updated_at: "2026-12-08T12:00:00Z",
+      pinned_version_id: "v-1",
+      pinned,
+      pinned_at: "2026-12-08T11:00:00Z",
+    }]);
+  });
+
+  const all = await api.listStories();
+  const shelf = await api.listStories({ pinned: true });
+  assert.deepEqual(calls, [["/api/v1/stories"], ["/api/v1/stories?pinned=true"]]);
+  assert.equal(all[0].latest.title, "Звезда 2");
+  assert.equal(shelf[0].pinned?.title, "Звезда 1");
+  assert.equal(shelf[0].pinnedVersionId, "v-1");
+  assert.equal(shelf[0].pinnedAt, "2026-12-08T11:00:00Z");
+
+  await rejectsWith(
+    apiWith(() => response(200, [{ latest }])).api.listStories(),
+    "invalid_response",
+  );
+});
+
+test("story versions, pin, unpin and delete respect contracts and errors", async () => {
+  const calls = [];
+  const api = new AgentApi({
+    fetchImpl: async (...args) => {
+      calls.push(args);
+      if (args[0] === "/api/v1/stories/s%2F1/versions") {
+        return response(200, [
+          { story_id: "s/1", version_id: "v-2", number: 2, title: "Версия 2" },
+          { story_id: "s/1", version_id: "v-1", number: 1, title: "Версия 1" },
+        ]);
+      }
+      if (args[0] === "/api/v1/stories/s%2F1/versions/v%2F2") {
+        return response(200, {
+          story_id: "s/1", version_id: "v/2", number: 2, title: "Версия 2",
+          text: "Текст", format: "markdown", pinned_version_id: "v-1",
+        });
+      }
+      return response(204, {});
+    },
+    EventSourceImpl: FakeEventSource,
+  });
+
+  const versions = await api.getStoryVersions("s/1");
+  assert.deepEqual(versions.map(v => v.number), [2, 1]);
+  const version = await api.getStoryVersion("s/1", "v/2");
+  assert.equal(version.pinnedVersionId, "v-1");
+
+  await api.pinStoryVersion("s/1", "v/2");
+  await api.unpinStory("s/1");
+  await api.deleteStory("s/1");
+  assert.deepEqual(calls.slice(2), [
+    ["/api/v1/stories/s%2F1/versions/v%2F2/pin", { method: "PUT" }],
+    ["/api/v1/stories/s%2F1/pin", { method: "DELETE" }],
+    ["/api/v1/stories/s%2F1", { method: "DELETE" }],
+  ]);
+
+  for (const [status, code] of [[401, "unauthorized"], [404, "not_found"], [503, "pin_failed"]]) {
+    await rejectsWith(apiWith(() => response(status)).api.pinStoryVersion("s", "v"), code);
+  }
+  for (const [status, code] of [[401, "unauthorized"], [404, "not_found"], [503, "unpin_failed"]]) {
+    await rejectsWith(apiWith(() => response(status)).api.unpinStory("s"), code);
+  }
+  for (const [status, code] of [[401, "unauthorized"], [404, "not_found"], [503, "delete_failed"]]) {
+    await rejectsWith(apiWith(() => response(status)).api.deleteStory("s"), code);
+  }
+});

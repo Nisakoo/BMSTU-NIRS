@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Lexer, type Token, type Tokens } from "marked";
-  import type { StoryVersion } from "../../../entities/dialog";
+  import type { StoryVersion } from "../../entities/dialog";
 
   let { version }: { version: StoryVersion } = $props();
 

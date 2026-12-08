@@ -24,6 +24,15 @@ export interface StoryRef {
 export interface StoryVersion extends StoryRef {
   text: string;
   format: 'plain_text' | 'markdown';
+  pinnedVersionId: string | null;
+}
+
+export interface StorySummary {
+  latest: StoryRef;
+  updatedAt: string;
+  pinnedVersionId: string | null;
+  pinned: StoryRef | null;
+  pinnedAt: string | null;
 }
 
 export interface ReportNewsItem {

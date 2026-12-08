@@ -54,6 +54,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL("./src/html/index.html", import.meta.url)),
+        shelf: fileURLToPath(new URL("./src/html/shelf/index.html", import.meta.url)),
         admin: fileURLToPath(new URL("./src/html/admin/index.html", import.meta.url)),
         login: fileURLToPath(new URL("./src/html/login/index.html", import.meta.url)),
       },

@@ -44,6 +44,7 @@ class StoryVersion(VersionRef):
     base_version_id: UUID | None
     created_at: datetime
     format: StoryFormat
+    pinned_version_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +52,8 @@ class StorySummary:
     latest: VersionRef
     updated_at: datetime
     pinned_version_id: UUID | None
+    pinned: VersionRef | None = None
+    pinned_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

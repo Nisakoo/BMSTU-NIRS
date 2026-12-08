@@ -1,102 +1,8 @@
-@import "../../shared/ui/playful.css";
-
-:root{
-  --sai-ink:var(--play-ink);
-  --sai-muted:var(--play-muted);
-  --sai-blue:var(--play-blue);
-  --sai-pink:var(--play-pink);
-  --sai-line:var(--play-line);
-  --sai-panel:var(--play-night);
-  --sai-field:#10253d;
-  --chat-inset:max(12px,env(safe-area-inset-left),env(safe-area-inset-right),calc((100% - 840px) / 2));
-}
-*{box-sizing:border-box}
-[hidden]{display:none !important}
-
-html,body{height:100%}
-body{
-  margin:0;
-  overflow:hidden;
-  color:var(--sai-ink);
-  background:#0d2439;
-  font-family:var(--play-font);
-}
-button,textarea{font:inherit}
-
-.sai{
-  --sai-rail-width:52px;
-  --sai-sidebar-width:var(--sai-rail-width);
-  height:100vh;
-  height:100dvh;
-  display:grid;
-  grid-template-columns:var(--sai-sidebar-width) minmax(0,1fr);
-}
-
-.sai-sidebar{
-  position:relative;
-  z-index:20;
-  min-width:0;min-height:0;
-  display:flex;
-  background:var(--play-night);
-}
 .sai-sidebar:not(.is-open) .sai-history-panel{display:none}
-.sai-rail{
-  flex:0 0 var(--sai-rail-width);
-  display:flex;flex-direction:column;align-items:center;gap:10px;
-  min-height:0;
-  padding:max(12px,env(safe-area-inset-top)) 0 max(12px,env(safe-area-inset-bottom));
-  border-inline-end:1px solid #7fb5d231;
-  background:linear-gradient(175deg,#152c44,#0d1d30 62%);
-}
 .sai-brand{
   display:inline-flex;align-items:center;gap:12px;
   color:var(--sai-ink);font-size:15px;
 }
-.sai-workspace-nav{
-  flex:none;
-  display:grid;gap:8px;
-}
-.sai-rail-button{
-  position:relative;flex:none;
-  display:grid;place-items:center;
-  width:44px;height:44px;padding:0;
-  border:1px solid transparent;border-radius:13px;
-  background:transparent;color:#a8c5dc;
-  font:600 20px/1 var(--play-body);
-  cursor:pointer;
-}
-.sai-rail-button:hover:not(:disabled){background:#19334d;color:var(--sai-ink)}
-.sai-rail-button[aria-current="page"]{
-  border-color:#62d0ff45;
-  background:#21425d;color:#e5f7ff;
-  box-shadow:inset 0 1px #9fdef226,0 3px 10px #020d2345;
-}
-.sai-rail-button[aria-current="page"]::before{
-  content:"";position:absolute;inset-inline-start:-4px;
-  width:3px;height:18px;border-radius:3px;background:var(--sai-blue);
-}
-.sai-rail-button:disabled{opacity:.55;cursor:not-allowed}
-.sai-rail-home{
-  width:22px;height:22px;
-  background:currentColor;
-  clip-path:polygon(50% 5%,96% 43%,84% 43%,84% 91%,60% 91%,60% 65%,40% 65%,40% 91%,16% 91%,16% 43%,4% 43%);
-}
-.sai-rail-button .sai-rail-book{
-  width:auto;height:auto;
-  border:0;border-radius:0;
-  background:none;color:inherit;
-}
-.sai-rail-book > span::before,.sai-rail-book > span::after{width:9px;height:13px}
-.sai-rail-tip{
-  display:none;
-  position:absolute;z-index:1;
-  inset-inline-start:calc(100% + 10px);
-  padding:7px 10px;border:1px solid #365a78;border-radius:8px;
-  background:#0b2136;color:#e8f5ff;
-  font:650 12px/1.25 var(--play-body);
-  white-space:nowrap;pointer-events:none;
-}
-.sai-rail-button:focus-visible .sai-rail-tip{display:block}
 .sai-history-panel{
   flex:1;min-width:0;min-height:0;
   display:flex;flex-direction:column;
@@ -229,220 +135,10 @@ button,textarea{font:inherit}
   background:#050b19b8;
 }
 
-.sai-account{
-  position:relative;
-  flex:none;
-  margin-top:auto;
-  padding-top:10px;
-  border-top:1px solid var(--play-divider);
-  font-family:var(--play-body);
-}
-.sai-account-trigger,
-.sai-account-action{
-  display:flex;
-  align-items:center;
-  gap:10px;
-  width:100%;
-  border:0;
-  border-radius:10px;
-  background:transparent;
-  color:inherit;
-  text-align:left;
-  text-decoration:none;
-  cursor:pointer;
-}
-.sai-account-trigger{
-  width:44px;height:44px;
-  justify-content:center;
-  padding:0;
-}
-.sai-account-trigger[aria-expanded="true"]{background:#1c3650}
-.sai-user-avatar{
-  display:grid;
-  place-items:center;
-  width:34px;
-  height:34px;
-  flex:none;
-  border-radius:50%;
-  background:linear-gradient(145deg,hsl(var(--avatar-hue) 43% 31%),hsl(var(--avatar-hue) 39% 22%));
-  box-shadow:inset 0 0 0 1px hsl(var(--avatar-hue) 55% 66% / .4);
-  color:hsl(var(--avatar-hue) 83% 92%);
-  font-size:13px;
-  font-weight:800;
-}
-.sai-account-name strong{
-  overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap;
-}
-.sai-account-panel{
-  position:absolute;
-  z-index:3;
-  inset-inline-start:calc(100% + 16px);
-  bottom:0;
-  width:min(232px,calc(100vw - 76px));
-  max-height:calc(100dvh - 100px);
-  overflow:auto;
-  padding:8px;
-  border:1px solid #34536e;
-  border-radius:16px;
-  background:#12263d;
-  box-shadow:var(--play-modal-shadow);
-}
-.sai-account-identity{
-  display:flex;
-  align-items:center;
-  gap:10px;
-  padding:7px 8px 12px;
-  margin-bottom:5px;
-  border-bottom:1px solid #294762;
-}
-.sai-account-name{display:grid;gap:2px;min-width:0}
-.sai-account-name strong{font-size:14px}
-.sai-account-name > span{color:#aec4db;font-size:12px}
-.sai-account-action{
-  min-height:44px;
-  padding:6px 8px;
-  font-size:14px;
-  font-weight:650;
-}
-.sai-account-action svg{width:18px;height:18px;flex:none;color:#aec4db}
-.sai-logout{color:#ffd1da}
-.sai-logout svg{color:inherit}
-
-/* Окно настроек поверх всего приложения */
-.sai-settings{
-  position:fixed;inset:0;z-index:40;
-  display:grid;place-items:center;
-  padding:16px;
-  background:rgba(3,10,20,.62);
-}
-.sai-settings-card{
-  width:min(420px,100%);
-  max-height:calc(100dvh - 32px);
-  overflow:auto;
-  padding:20px;
-  border:1px solid #2b4d68;border-radius:20px;
-  background:var(--sai-panel);
-  box-shadow:var(--play-modal-shadow);
-  font-family:var(--play-body);
-}
-.sai-settings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
-.sai-settings-title{margin:0;font-size:20px;font-weight:800}
-.sai-settings-close{
-  width:44px;height:44px;flex:0 0 auto;
-  display:grid;place-items:center;
-  padding:0;
-  border:1px solid #2b4d68;border-radius:50%;
-  background:transparent;color:#b9cbdc;
-  font-size:22px;line-height:1;
-  cursor:pointer;
-}
-
-.sai-password{display:flex;flex-direction:column;gap:12px}
-.sai-password-title{margin:0;color:var(--sai-muted);font-size:13px;font-weight:750;text-transform:uppercase;letter-spacing:.06em}
-.sai-password-field{display:flex;flex-direction:column;gap:6px;color:#c9dbea;font-size:14px;font-weight:650}
-.sai-password-field input{
-  width:100%;height:44px;
-  padding:0 14px;
-  border:1px solid #2b4d68;border-radius:12px;
-  background:var(--sai-field);color:var(--sai-ink);
-  font:500 16px var(--play-body);
-}
-.sai-password-field input:focus{outline:2px solid var(--sai-blue);outline-offset:0;border-color:transparent}
-.sai-password-status{min-height:20px;margin:0;color:var(--sai-muted);font-size:14px;line-height:1.4}
-.sai-password-status[data-state="error"]{color:#ffb3c4}
-.sai-password-status[data-state="ok"]{color:#8fe3b8}
-.sai-password-save{
-  height:44px;
-  border:0;border-radius:14px;
-  background:var(--sai-pink);color:#2c1029;
-  font:800 15px var(--play-body);
-  cursor:pointer;
-}
-.sai-settings-close:disabled,.sai-password-save:disabled,.sai-password-field input:disabled{cursor:not-allowed;opacity:.55}
-
-/* Чат */
-.sai-main{
-  position:relative;
-  isolation:isolate;
-  min-width:0;min-height:0;
-  display:flex;flex-direction:column;
-  overflow:hidden;
-  background:
-    radial-gradient(ellipse at 58% 35%,#192e48 0%,transparent 65%),
-    var(--play-night);
-}
 .sai-generation{
   display:flex;flex:1;flex-direction:column;
   min-height:0;min-width:0;
 }
-.sai-library{
-  flex:1;min-height:0;
-  padding:clamp(18px,4vw,36px) var(--chat-inset);
-  overflow:auto;
-}
-.sai-library-grid{
-  display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));
-  gap:12px;
-  list-style:none;margin:0;padding:0;
-}
-.sai-library-story{
-  width:100%;height:100%;min-height:78px;
-  display:grid;grid-template-columns:34px minmax(0,1fr) 9px;
-  align-items:center;gap:12px;
-  padding:12px 16px;
-  border:1px solid #456786;border-radius:16px;
-  color:var(--sai-ink);
-  background:linear-gradient(120deg,#18374e,#202c47 78%,#2d2644);
-  text-align:left;
-  cursor:pointer;
-}
-.sai-library-story:hover,.sai-library-story[aria-expanded="true"]{border-color:#f3a4cc}
-.sai-library-story .sai-story-icon{width:34px;height:34px}
-.sai-library-story-title{display:grid;gap:4px;overflow-wrap:anywhere}
-.sai-library-story-title strong{font:750 15px/1.35 var(--play-body)}
-.sai-library-story-title > span{color:var(--sai-muted);font:650 12px/1.35 var(--play-body)}
-.sai-library-status{
-  display:grid;justify-items:start;gap:12px;
-  padding:18px 16px;
-  color:var(--sai-muted);
-  font:650 14px/1.5 var(--play-body);
-}
-.sai-library-status p{margin:0}
-.sai-library-action{
-  min-height:44px;padding:8px 14px;
-  border:1px solid #4d7796;border-radius:11px;
-  background:#203c56;color:#d8effc;
-  font:750 13px var(--play-body);
-  cursor:pointer;
-}
-.sai-chat-head{
-  flex:none;
-  display:flex;align-items:center;gap:12px;
-  min-height:65px;
-  padding:max(10px,env(safe-area-inset-top)) var(--chat-inset) 10px;
-  border-bottom:1px solid var(--play-divider);
-}
-.sai-heading{min-width:0;flex:1}
-.sai-title{
-  margin:0;
-  overflow:hidden;
-  overflow-wrap:anywhere;
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
-  font-size:clamp(16px,2vw,20px);font-weight:750;line-height:1.2;
-}
-.sai-notice{
-  width:calc(100% - var(--chat-inset) * 2);
-  margin-inline:auto;
-  color:#c9e7f8;
-  font:650 13px/1.4 var(--play-body);
-  overflow-wrap:anywhere;
-}
-.sai-notice:not(:empty){padding:6px 0}
-.sai-notice[data-kind="error"]{color:#ffb3c4}
-.sai-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* Крош сообщает, что взрослые посмотрели жалобы */
 .sai-news{
@@ -979,12 +675,8 @@ button,textarea{font:inherit}
   }
 }
 @media (min-width:821px){
-  :root{--chat-inset:max(24px,env(safe-area-inset-left),env(safe-area-inset-right),calc((100% - 840px) / 2))}
-  .sai{--sai-rail-width:64px}
   .sai.with-history{--sai-sidebar-width:282px}
   .sai-backdrop{display:none}
-  .sai-rail-button[aria-current="page"]::before{inset-inline-start:-6px}
-  .sai-chat-head{min-height:68px}
   .sai-messages{padding-block:26px 18px}
   .sai-compose-wrap{padding-bottom:22px}
 }
@@ -1019,10 +711,6 @@ button,textarea{font:inherit}
   .sai-history-delete:hover:not(:disabled){background:rgba(255,109,145,.14);color:#ff8fb6}
   .sai-history-confirm-cancel:hover:not(:disabled){color:#fff;border-color:#3d6a8d}
   .sai-history-retry:hover{color:#fff;border-color:#3d6a8d}
-  .sai-account-trigger:hover,
-  .sai-account-action:hover:not(:disabled){background:#1c3650}
-  .sai-settings-close:hover:not(:disabled){color:#fff;border-color:#3d6a8d}
-  .sai-rail-button:hover:not(:disabled) .sai-rail-tip{display:block}
   .sai-news-open:hover{color:#fff;border-color:#5fb895}
   .sai-row:hover .sai-copy{opacity:1}
   .sai-copy:hover{color:var(--sai-ink);border-color:#2e5878}

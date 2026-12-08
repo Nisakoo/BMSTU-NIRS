@@ -98,6 +98,10 @@ async function setup(submitResponse, {
   transcripts = {},
   readLibrary,
   readVersion,
+  readVersions,
+  pinStory,
+  unpinStory,
+  deleteStory,
   runResponse,
   feedbackStatuses = [204],
   deleteStatuses = [204],
@@ -160,8 +164,11 @@ async function setup(submitResponse, {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  if (readVersion) {
+  if (readVersion || readLibrary || readVersions) {
     vi.stubGlobal("HTMLDialogElement", window.HTMLDialogElement);
+    Object.defineProperty(HTMLDialogElement.prototype, "show", {
+      configurable: true, writable: true, value() { this.open = true; },
+    });
     Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
       configurable: true, writable: true, value() { this.open = true; },
     });
@@ -243,6 +250,22 @@ async function setup(submitResponse, {
       const status = reportStatuses[reportRequests.length - 1] ?? reportStatuses.at(-1);
       return { status, json: async () => ({}) };
     }
+    if (args[0] === "/api/v1/stories" || args[0] === "/api/v1/stories?pinned=true") {
+      return readLibrary ? readLibrary(args[0]) : { status: 200, json: async () => [] };
+    }
+    if (args[0].startsWith("/api/v1/stories/")) {
+      if (args[0].endsWith("/pin")) {
+        if (args[1]?.method === "PUT") return pinStory ? pinStory(args[0]) : { status: 204 };
+        if (args[1]?.method === "DELETE") return unpinStory ? unpinStory(args[0]) : { status: 204 };
+      }
+      if (args[1]?.method === "DELETE") {
+        return deleteStory ? deleteStory(args[0]) : { status: 204 };
+      }
+      if (args[0].endsWith("/versions")) {
+        return readVersions ? readVersions(args[0]) : { status: 200, json: async () => [] };
+      }
+      if (readVersion) return readVersion(args[0]);
+    }
     if (args[1]?.method === "DELETE") {
       deleteRequests.push(args);
       const status = deleteStatuses[deleteRequests.length - 1] ?? deleteStatuses.at(-1);
@@ -260,8 +283,6 @@ async function setup(submitResponse, {
       runRequests.push(args[0]);
       return runResponse(args[0].split("/").at(-1));
     }
-    if (readLibrary && args[0] === "/api/v1/stories") return readLibrary();
-    if (readVersion && args[0].startsWith("/api/v1/stories/")) return readVersion(args[0]);
     if (args[0].endsWith("/messages") && args.length === 1) {
       historyRequests.push(args[0]);
       const id = decodeURIComponent(args[0].split("/")[4]);
@@ -454,7 +475,16 @@ test("the library replaces a story with its committed revision while chat links 
     initSession: () => sessionStorage.setItem("smeshariki.dialog.user-1", dialogId),
     transcripts: { [dialogId]: () => transcript(first.title, completed
       ? [message(1, first), message(3, latest)] : [message(1, first)]) },
-    readLibrary: () => ({ status: 200, json: async () => [{ latest: completed ? latest : first }] }),
+    readLibrary: () => ({
+      status: 200,
+      json: async () => [{
+        latest: completed ? latest : first,
+        updated_at: "2026-12-08T10:00:00Z",
+        pinned_version_id: null,
+        pinned: null,
+        pinned_at: null,
+      }],
+    }),
     runResponse: runId => ({
       status: 200,
       json: async () => ({ run_id: runId, status: completed ? "completed" : "running", message_id: completed ? 3 : null }),
@@ -467,7 +497,8 @@ test("the library replaces a story with its committed revision while chat links 
   const library = document.querySelector('[aria-controls="saiLibrary"]');
   const cards = () => [...document.querySelectorAll(".sai-library-story")];
   assert.deepEqual([...document.querySelectorAll(".sai-workspace-nav button")]
-    .map(button => button.getAttribute("aria-label")), ["Главная", "Мои истории"]);
+    .map(button => button.getAttribute("aria-label")), ["Главная", "Мои сказки"]);
+  assert.equal(document.querySelector("#saiShelfNav")?.getAttribute("href"), "/shelf/");
 
   input(ui.prompt, "Переделай концовку");
   await fire(library, "click");
@@ -489,7 +520,8 @@ test("the library replaces a story with its committed revision while chat links 
   ui.source.emit("message_end", { run_id: runId, message_id: 3, artifact: latest });
   await settle();
   assert.equal(cards().length, 1);
-  assert.match(cards()[0].textContent, /Звезда для друзей.*Версия 2/s);
+  assert.match(cards()[0].textContent, /Звезда для друзей/);
+  assert.equal(cards()[0].textContent.includes("Версия 2"), false);
   await fire(cards()[0], "click");
   const reader = document.querySelector(".sai-story-reader");
   assert.match(reader.querySelector(".sai-story-source").textContent, /version-2$/);
@@ -500,6 +532,82 @@ test("the library replaces a story with its committed revision while chat links 
   assert.equal(pills.length, 2);
   await fire(pills[0], "click");
   assert.match(document.querySelector(".sai-story-source").textContent, /version-1$/);
+});
+
+test("My Stories displays shelf bookmark icon, deletes stories with confirmation, and reader pins cleanly", async () => {
+  const first = { story_id: "story-1", version_id: "version-1", number: 1, title: "Тайна совы (черновик)" };
+  const second = { story_id: "story-1", version_id: "version-2", number: 2, title: "Тайна совы" };
+  let stories = [{
+    latest: second,
+    updated_at: "2026-12-08T10:00:00Z",
+    pinned_version_id: "version-1",
+    pinned: first,
+    pinned_at: "2026-12-08T09:00:00Z",
+  }];
+  const calls = [];
+  window.history.replaceState(null, "", "/?view=stories");
+  try {
+    await setup(deferred(), {
+      readLibrary: () => ({ status: 200, json: async () => stories }),
+      readVersion: () => ({
+        status: 200,
+        json: async () => ({
+          ...second,
+          format: "plain_text",
+          text: "Финал текста",
+          pinned_version_id: stories[0]?.pinned_version_id ?? null,
+        }),
+      }),
+      pinStory: path => {
+        calls.push(["PUT", path]);
+        stories = [{ ...stories[0], pinned_version_id: "version-2", pinned: second }];
+        return { status: 204 };
+      },
+      unpinStory: path => {
+        calls.push(["DELETE", path]);
+        stories = [{ ...stories[0], pinned_version_id: null, pinned: null }];
+        return { status: 204 };
+      },
+      deleteStory: path => {
+        calls.push(["DELETE", path]);
+        stories = [];
+        return { status: 204 };
+      },
+    });
+
+    const library = document.querySelector("#saiLibrary");
+    assert.equal(library.hidden, false);
+    assert.equal(document.querySelector("#saiTitle").textContent, "Мои сказки");
+    assert.equal(library.querySelector(".sai-story-pinned-mark")?.getAttribute("aria-label"), "На полке");
+    assert.ok(library.querySelector(".sai-library-scene img"));
+
+    // Open latest version (v2): v1 is pinned, so reader offers "На полку" (not pressed) without clutter.
+    await fire(library.querySelector(".sai-library-story"), "click");
+    const reader = document.querySelector("#saiStoryReader");
+    assert.equal(reader.open, true);
+    assert.equal(reader.querySelector(".sai-story-versions"), null);
+    const pinButton = () => reader.querySelector(".sai-story-pin");
+    assert.equal(pinButton().getAttribute("aria-pressed"), "false");
+    assert.match(pinButton().textContent, /На полку/);
+
+    // Pin v2 -> active "На полке".
+    await fire(pinButton(), "click");
+    assert.equal(pinButton().getAttribute("aria-pressed"), "true");
+    assert.match(pinButton().textContent, /На полке/);
+
+    // Deleting the story asks concise confirmation and closes the open reader.
+    await fire(library.querySelector(".sai-story-delete"), "click");
+    assert.equal(library.querySelector(".sai-story-confirm-text").textContent, "Удалить?");
+    await fire(library.querySelector(".sai-story-confirm-delete"), "click");
+    assert.equal(library.querySelectorAll(".sai-library-card").length, 0);
+    assert.equal(document.querySelector("#saiStoryReader"), null);
+    assert.deepEqual(calls, [
+      ["PUT", "/api/v1/stories/story-1/versions/version-2/pin"],
+      ["DELETE", "/api/v1/stories/story-1"],
+    ]);
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
 });
 
 test("dialog creation retries and recovers without a page reload", async () => {

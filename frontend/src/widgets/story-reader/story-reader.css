@@ -64,19 +64,44 @@
 .sai-story-reader::backdrop{background:#061426a8}
 .sai-story-reader-bar{
   flex:none;
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  display:flex;align-items:center;justify-content:flex-end;gap:8px;
   min-height:60px;
   padding:max(7px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 7px max(16px,env(safe-area-inset-left));
   border-bottom:1px solid var(--play-divider);
-  color:#d3e7f6;
-  font-size:14px;
-  font-weight:750;
 }
-.sai-story-reader-brand{display:flex;align-items:center;gap:9px}
-.sai-story-reader-brand .sai-story-icon{
-  border-color:#8fcde34f;
-  color:#97dffa;
-  background:#26465e80;
+.sai-story-pin{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-width:44px;min-height:44px;
+  padding:0 14px;
+  border:1px solid #91cbe638;border-radius:14px;
+  background:#1b334d80;color:#d9edfa;
+  font:700 13px var(--play-body);
+  cursor:pointer;
+  transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+.sai-story-pin svg{width:17px;height:17px;flex:none}
+.sai-story-pin:hover:not(:disabled){background:#29465f;border-color:#91cbe666}
+.sai-story-pin.is-active{
+  border-color:#ffd95a88;
+  background:linear-gradient(125deg,#332d1f,#23344a);
+  color:#ffe694;
+}
+.sai-story-pin.is-active svg{color:var(--play-yellow)}
+.sai-story-pin:disabled{opacity:.55;cursor:not-allowed}
+@media (width < 460px){
+  .sai-story-pin{padding:0;width:44px}
+  .sai-story-pin-label{
+    position:absolute;width:1px;height:1px;margin:-1px;padding:0;
+    overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+  }
+}
+.sai-story-pin-error{
+  margin:0;
+  padding:8px 16px;
+  background:#421c2e;
+  border-bottom:1px solid #ff8fa955;
+  color:#ffc8d6;
+  font:650 13px var(--play-body);
 }
 .sai-story-close{
   position:relative;
@@ -124,7 +149,7 @@
   background:
     linear-gradient(95deg,#0b1a33cc 0%,#0b1a3373 54%,#0b1a331a),
     linear-gradient(0deg,#102238 0%,#12243d3d 64%),
-    url("../../../static/valley/night.webp") center 72% / cover no-repeat;
+    url("../../static/valley/night.webp") center 72% / cover no-repeat;
 }
 .sai-story-cover h2{
   max-width:20ch;

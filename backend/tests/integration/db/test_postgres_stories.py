@@ -298,3 +298,85 @@ async def test_migration_preserves_existing_version_and_markdown_source() -> Non
                     )
     finally:
         await engine.dispose()
+
+
+async def test_shelf_migration_and_pinned_version_metadata() -> None:
+    await migrate_fresh("0021")
+    engine = create_engine(CONFIG)
+    try:
+        owner = await add_user(engine, "shelf-migration")
+        history = PostgresHistoryStore(engine)
+        stories = PostgresStoryStore(engine)
+        dialog = await history.create(owner)
+        first = await stories.save_turn(
+            owner,
+            dialog,
+            "первая",
+            "готово",
+            draft=StoryDraft(title="Черновик луны", text="Текст 1", format="markdown"),
+        )
+        assert first is not None and first[1].artifact is not None
+        s1_v1 = first[1].artifact
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO story_pins (story_id, version_id) VALUES (:story, :version)"
+                ),
+                {"story": s1_v1.story_id, "version": s1_v1.version_id},
+            )
+        await asyncio.to_thread(upgrade, create_engine(CONFIG), "head")
+
+        s1_v2_saved = await stories.save_turn(
+            owner,
+            dialog,
+            "вторая",
+            "готово",
+            draft=StoryDraft(
+                title="Новая луна",
+                text="Текст 2",
+                format="markdown",
+                base_version_id=s1_v1.version_id,
+            ),
+        )
+        assert s1_v2_saved is not None and s1_v2_saved[1].artifact is not None
+        s1_v2 = s1_v2_saved[1].artifact
+
+        second = await stories.save_turn(
+            owner,
+            dialog,
+            "другая",
+            "готово",
+            draft=StoryDraft(title="Вторая сказка", text="Текст Б", format="markdown"),
+        )
+        assert second is not None and second[1].artifact is not None
+        s2_v1 = second[1].artifact
+        await stories.pin(owner, s2_v1.story_id, s2_v1.version_id)
+
+        shelf = await stories.library(owner, pinned=True)
+        assert [item.latest.story_id for item in shelf] == [
+            s2_v1.story_id,
+            s1_v1.story_id,
+        ]
+        s1_item = shelf[1]
+        assert s1_item.latest.title == "Новая луна"
+        assert s1_item.latest.number == 2
+        assert s1_item.pinned is not None
+        assert s1_item.pinned.version_id == s1_v1.version_id
+        assert s1_item.pinned.title == "Черновик луны"
+        assert s1_item.pinned.number == 1
+        assert s1_item.pinned_at is not None
+
+        # Re-pinning moves the first story to the top of the shelf and updates version response.
+        await stories.pin(owner, s1_v1.story_id, s1_v2.version_id)
+        reordered = await stories.library(owner, pinned=True)
+        assert [item.latest.story_id for item in reordered] == [
+            s1_v1.story_id,
+            s2_v1.story_id,
+        ]
+        opened = await stories.version(owner, s1_v1.story_id, s1_v1.version_id)
+        assert opened.pinned_version_id == s1_v2.version_id
+        await stories.pin(owner, s1_v1.story_id, None)
+        unpinned = await stories.version(owner, s1_v1.story_id, s1_v1.version_id)
+        assert unpinned.pinned_version_id is None
+    finally:
+        await engine.dispose()

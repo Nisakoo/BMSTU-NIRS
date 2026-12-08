@@ -13,7 +13,7 @@
 
 | Часть | Назначение | Где смотреть |
 | --- | --- | --- |
-| `frontend/` | Чат на Svelte и TypeScript со списком историй по `/`, панель администратора по `/admin/` и страница входа и регистрации по `/login/`: общий Vite build для Nginx и отдельный dev server | [Frontend](../frontend/) |
+| `frontend/` | Чат на Svelte и TypeScript с разделом «Мои сказки» по `/?view=stories`, отдельная страница «Полка» по `/shelf/`, панель администратора по `/admin/` и страница входа и регистрации по `/login/`: общий Vite build для Nginx и отдельный dev server | [Frontend](../frontend/) |
 | `backend/` | Единое приложение с HTTP API, application-слоем и runtime агента | [Backend](../backend/) |
 | `docker/` | Compose для локального запуска, разработки с автоперезагрузкой и публичного HTTPS | [Запуск и конфигурация](../docker/README.md) |
 | `docs/` | Глобальная карта и тематические страницы архитектуры и контрактов | [Текущий каталог](./README.md) |

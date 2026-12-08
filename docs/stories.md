@@ -26,10 +26,10 @@
 
 | Метод и путь | Результат |
 | --- | --- |
-| `GET /api/v1/stories` | `200`, массив записей с `latest` (ссылка на последнюю версию), `updated_at` и `pinned_version_id` (UUID или `null`). Номер последней версии равен числу версий. |
-| `GET /api/v1/stories?pinned=true` | `200`, тот же формат только для записей полки. Для открытия с полки используйте `pinned_version_id`. |
+| `GET /api/v1/stories` | `200`, массив записей с `latest` (ссылка на последнюю версию), `updated_at`, `pinned_version_id` (UUID или `null`), `pinned` (ссылка на закреплённую версию или `null`) и `pinned_at` (время закрепления или `null`). Сортировка по `updated_at DESC`. Номер последней версии равен числу версий. |
+| `GET /api/v1/stories?pinned=true` | `200`, тот же формат только для записей полки, отсортированный по `pinned_at DESC`. Для открытия с полки используйте `pinned` / `pinned_version_id`. |
 | `GET /api/v1/stories/{story_id}/versions` | `200`, ссылки на версии от новой к старой. |
-| `GET /api/v1/stories/{story_id}/versions/{version_id}` | `200`, ссылка на версию, `text`, `format`, `base_version_id` и `created_at`. У первой версии `base_version_id` равен `null`. |
+| `GET /api/v1/stories/{story_id}/versions/{version_id}` | `200`, ссылка на версию, `text`, `format`, `base_version_id`, `created_at` и `pinned_version_id` (UUID закреплённой версии этой сказки или `null`). У первой версии `base_version_id` равен `null`. |
 | `PUT /api/v1/stories/{story_id}/versions/{version_id}/pin` | `204`, закрепляет версию и заменяет предыдущую закладку этой сказки. |
 | `DELETE /api/v1/stories/{story_id}/pin` | `204`, снимает закладку. Повторное снятие для существующей сказки также возвращает `204`. |
 | `DELETE /api/v1/stories/{story_id}` | `204`, удаляет сказку, версии и закладку. |

@@ -2,6 +2,8 @@ import { errorCode, type AuthApi, type User } from './api';
 
 export const LOGIN_PATH = '/login/';
 export const CHAT_PATH = '/';
+export const STORIES_PATH = '/?view=stories';
+export const SHELF_PATH = '/shelf/';
 export const ADMIN_PATH = '/admin/';
 export const REFRESH_LOCK = 'smeshariki-auth-refresh';
 export const SESSION = { USER: 'user', ANONYMOUS: 'anonymous', UNAVAILABLE: 'unavailable' } as const;

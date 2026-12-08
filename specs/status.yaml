@@ -189,3 +189,5 @@ specs:
       status: done
     - name: story-markdown
       status: done
+    - name: my-stories-and-shelf
+      status: done

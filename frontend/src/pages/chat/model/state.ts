@@ -1,5 +1,5 @@
 import type { User } from "../../../entities/session";
-import type { AgentApi, StoryRef } from "../../../entities/dialog";
+import type { AgentApi, StoryRef, StorySummary } from "../../../entities/dialog";
 import type { ChatMessage } from "../../../widgets/chat-transcript";
 
 type Dialogs = Awaited<ReturnType<AgentApi["listDialogs"]>>;
@@ -23,8 +23,9 @@ export interface ChatState {
   notice: { text: string; kind: NoticeKind } | null;
   dialogs: Dialogs;
   history: "loading" | "loaded" | "failed";
-  library: { status: "loading" | "loaded" | "failed"; stories: StoryRef[] };
+  library: { status: "loading" | "loaded" | "failed"; stories: StorySummary[] };
   deletingId: string | null;
+  deletingStoryId: string | null;
   news: News;
 }
 
@@ -32,7 +33,7 @@ export const initialState: ChatState = {
   voice: "aidar", user: null, loggingOut: false, dialogId: null, title: "Новая история",
   messages: [], greeting: false, ready: false, submitting: false, processing: false,
   hydrating: false, transcriptLoaded: false, switching: false, notice: null,
-  dialogs: [], history: "loading", library: { status: "loading", stories: [] }, deletingId: null, news: [],
+  dialogs: [], history: "loading", library: { status: "loading", stories: [] }, deletingId: null, deletingStoryId: null, news: [],
 };
 
 export function busy(state: ChatState) {
@@ -46,7 +47,10 @@ type Action =
   | { type: "notice"; text: string; kind: NoticeKind }
   | { type: "list"; dialogs: Dialogs }
   | { type: "history"; value: ChatState["history"] }
-  | { type: "library"; status: ChatState["library"]["status"]; stories?: StoryRef[] }
+  | { type: "library"; status: ChatState["library"]["status"]; stories?: StorySummary[] }
+  | { type: "story-deleting"; id: string | null }
+  | { type: "story-deleted"; id: string }
+  | { type: "story-pin-updated"; storyId: string; pinned: StoryRef | null; pinnedAt: string | null }
   | { type: "news"; news: News }
   | { type: "deleting"; id: string | null }
   | { type: "removed"; id: string }
@@ -78,6 +82,20 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
     case "list": return { ...s, dialogs: a.dialogs, history: "loaded" };
     case "history": return { ...s, history: a.value };
     case "library": return { ...s, library: { status: a.status, stories: a.stories ?? s.library.stories } };
+    case "story-deleting": return { ...s, deletingStoryId: a.id };
+    case "story-deleted": return {
+      ...s, deletingStoryId: null,
+      library: { ...s.library, stories: s.library.stories.filter(item => item.latest.storyId !== a.id) },
+    };
+    case "story-pin-updated": return {
+      ...s,
+      library: {
+        ...s.library,
+        stories: s.library.stories.map(item => item.latest.storyId === a.storyId
+          ? { ...item, pinnedVersionId: a.pinned?.versionId ?? null, pinned: a.pinned, pinnedAt: a.pinnedAt }
+          : item),
+      },
+    };
     case "news": return { ...s, news: a.news };
     case "deleting": return { ...s, deletingId: a.id };
     case "removed": return { ...s, deletingId: null, dialogs: s.dialogs.filter(d => d.dialogId !== a.id) };

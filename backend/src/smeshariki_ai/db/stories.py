@@ -58,6 +58,7 @@ def _version(row: RowMapping) -> StoryVersion:
         row.base_version_id,
         row.created_at,
         row.format,
+        pinned_version_id=row.get("pinned_version_id"),
     )
 
 
@@ -68,29 +69,47 @@ class PostgresStoryStore:
     async def library(
         self, owner_id: UUID, *, pinned: bool
     ) -> tuple[StorySummary, ...]:
+        order_by = (
+            "p.pinned_at DESC, s.id" if pinned else "latest.created_at DESC, s.id"
+        )
         with _unavailable_on_failure():
             async with self._engine.connect() as conn:
                 rows = (
                     await _execute(
                         conn,
-                        """
+                        f"""
                     SELECT latest.id, latest.story_id, latest.number, latest.title,
-                           latest.created_at, p.version_id AS pinned_version_id
+                           latest.created_at, p.version_id AS pinned_version_id,
+                           p.pinned_at AS pinned_at,
+                           pv.id AS pv_id, pv.story_id AS pv_story_id,
+                           pv.number AS pv_number, pv.title AS pv_title
                     FROM stories s
                     LEFT JOIN story_pins p ON p.story_id = s.id
+                    LEFT JOIN story_versions pv
+                        ON pv.story_id = p.story_id AND pv.id = p.version_id
                     JOIN LATERAL (
                         SELECT id, story_id, number, title, created_at FROM story_versions
                         WHERE story_id = s.id ORDER BY number DESC LIMIT 1
                     ) latest ON true
                     WHERE s.owner_id = :owner AND (NOT :pinned OR p.version_id IS NOT NULL)
-                    ORDER BY latest.created_at DESC, s.id
+                    ORDER BY {order_by}
                 """,
                         owner=owner_id,
                         pinned=pinned,
                     )
                 ).mappings()
                 return tuple(
-                    StorySummary(_ref(row), row.created_at, row.pinned_version_id)
+                    StorySummary(
+                        _ref(row),
+                        row.created_at,
+                        row.pinned_version_id,
+                        VersionRef(
+                            row.pv_story_id, row.pv_id, row.pv_number, row.pv_title
+                        )
+                        if row.pv_id is not None
+                        else None,
+                        row.pinned_at,
+                    )
                     for row in rows
                 )
 
@@ -127,7 +146,10 @@ class PostgresStoryStore:
                         await _execute(
                             conn,
                             """
-                    SELECT v.* FROM story_versions v JOIN stories s ON s.id = v.story_id
+                    SELECT v.*, p.version_id AS pinned_version_id
+                    FROM story_versions v
+                    JOIN stories s ON s.id = v.story_id
+                    LEFT JOIN story_pins p ON p.story_id = s.id
                     WHERE s.id = :story AND s.owner_id = :owner AND v.id = :version
                 """,
                             owner=owner_id,
@@ -175,9 +197,12 @@ class PostgresStoryStore:
                     await _execute(
                         conn,
                         """
-                    INSERT INTO story_pins (story_id, version_id)
-                    SELECT story_id, id FROM story_versions WHERE story_id = :story AND id = :version
-                    ON CONFLICT (story_id) DO UPDATE SET version_id = excluded.version_id
+                    INSERT INTO story_pins (story_id, version_id, pinned_at)
+                    SELECT story_id, id, clock_timestamp()
+                    FROM story_versions WHERE story_id = :story AND id = :version
+                    ON CONFLICT (story_id) DO UPDATE
+                        SET version_id = excluded.version_id,
+                            pinned_at = clock_timestamp()
                     RETURNING version_id
                 """,
                         story=story_id,

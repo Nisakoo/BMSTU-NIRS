@@ -3,13 +3,13 @@
   import { SvelteMap } from "svelte/reactivity";
   import { PasswordSettings } from "../../features/password";
   import { Transcript } from "../../widgets/chat-transcript";
+  import { StoryReader, estimateReadingMinutes } from "../../widgets/story-reader";
   import type { StoryRef } from "../../entities/dialog";
   import type { createChat } from "./model/chat";
   import { busy } from "./model/state";
   import Composer from "./ui/Composer.svelte";
   import News from "./ui/News.svelte";
   import Sidebar from "./ui/Sidebar.svelte";
-  import StoryReader from "./ui/StoryReader.svelte";
   import StoryLibrary from "./ui/StoryLibrary.svelte";
 
   import "./chat.css";
@@ -27,16 +27,30 @@
   let settings = $state(false);
   let settingsButton: HTMLButtonElement;
   let reportId = $state<number | null>(null);
-  let library = $state(false);
+  let library = $state(new URLSearchParams(window.location.search).get("view") === "stories");
   let reading = $state<{ dialogId: string | null; story: StoryRef } | null>(null);
   let openStory = $derived(reading && reading.dialogId === dialogId ? reading.story : null);
+  let openPinnedVersionId = $derived.by(() => {
+    if (!openStory) return undefined;
+    const item = $store.library.stories.find(s => s.latest.storyId === openStory.storyId);
+    return item ? item.pinnedVersionId : undefined;
+  });
   let storyTrigger: HTMLButtonElement | undefined;
   const readingTimes = new SvelteMap<string, number>();
 
+  function syncViewUrl(storiesOpen: boolean) {
+    try {
+      if (window.location.pathname !== "/") return;
+      const target = storiesOpen ? "/?view=stories" : "/";
+      if (window.location.pathname + window.location.search !== target) {
+        window.history.replaceState(null, "", target);
+      }
+    } catch { /* Ignore restricted history state updates. */ }
+  }
+
   async function loadStory(story: StoryRef) {
     const version = await chat.readStory(story);
-    const words = version.text.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu)?.length ?? 0;
-    readingTimes.set(version.versionId, Math.max(1, Math.ceil(words / 160)));
+    readingTimes.set(version.versionId, estimateReadingMinutes(version.text));
     return version;
   }
 
@@ -53,6 +67,13 @@
     await tick();
     if (storyTrigger?.isConnected) storyTrigger.focus();
   }
+  async function removeStory(storyId: string) {
+    const deleted = await chat.deleteStory(storyId);
+    if (deleted && reading?.story.storyId === storyId) {
+      reading = null;
+    }
+    return deleted;
+  }
   function openSettings(trigger: HTMLButtonElement) {
     settingsButton = trigger;
     reportId = null;
@@ -65,12 +86,14 @@
   }
   function open(id: string) {
     library = false;
+    syncViewUrl(false);
     reportId = null;
     reading = null;
     void chat.open(id);
   }
   function create() {
     library = false;
+    syncViewUrl(false);
     reportId = null;
     reading = null;
     void chat.create();
@@ -78,11 +101,13 @@
   function showGeneration() {
     if (library) reading = null;
     library = false;
+    syncViewUrl(false);
     void closeHistory();
   }
   function showLibrary(trigger: HTMLButtonElement) {
     if (!library) reading = null;
     library = true;
+    syncViewUrl(true);
     sidebarOpener = trigger;
     void closeHistory();
     void chat.listStories();
@@ -90,6 +115,7 @@
   async function showHome(trigger: HTMLButtonElement) {
     if (library) reading = null;
     library = false;
+    syncViewUrl(false);
     sidebarOpener = trigger;
     sidebar = true;
     await tick();
@@ -109,7 +135,7 @@
     };
     sync();
     media?.addEventListener("change", sync);
-    void chat.start();
+    void chat.start({ openStories: library });
     return () => {
       media?.removeEventListener("change", sync);
       chat.destroy();
@@ -122,10 +148,10 @@
     select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} close={closeHistory} />
   <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть меню" tabindex="-1" hidden={!sidebar} onclick={closeHistory}></button>
   <PasswordSettings variant="chat" open={settings} onclose={closeSettings} changePassword={chat.changePassword} isUnloading={chat.isUnloading} />
-  <main class="sai-main" aria-label={library ? "Мои истории" : "Чат с ИИ"} inert={settings || (narrow && sidebar)}>
+  <main class="sai-main" aria-label={library ? "Мои сказки" : "Чат с ИИ"} inert={settings || (narrow && sidebar)}>
     <header class="sai-chat-head">
       <div class="sai-heading">
-        <h1 class="sai-title" id="saiTitle" title={library ? "Мои истории" : title}>{library ? "Мои истории" : title}</h1>
+        <h1 class="sai-title" id="saiTitle" title={library ? "Мои сказки" : title}>{library ? "Мои сказки" : title}</h1>
       </div>
     </header>
     <div class="sai-generation" id="saiGeneration" hidden={library}>
@@ -136,12 +162,16 @@
       <div class="sai-notice" role="status" data-kind={$store.notice?.kind}>{$store.notice?.text ?? ""}</div>
       <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} welcome={$store.greeting} voice={$store.voice} {settings} chooseVoice={chat.chooseVoice} submit={chat.submit} />
     </div>
-    <StoryLibrary open={library} state={$store.library} openVersionId={openStory?.versionId} onstory={showStory}
-      ongeneration={showGeneration} onreload={chat.listStories} />
+    <StoryLibrary open={library} state={$store.library} deletingId={$store.deletingStoryId} openVersionId={openStory?.versionId}
+      onstory={showStory} ondelete={removeStory} ongeneration={showGeneration} onreload={chat.listStories} />
   </main>
   {#if openStory}
-    {#key openStory.versionId}
-      <StoryReader story={openStory} minutes={readingTimes.get(openStory.versionId)} load={loadStory} onclose={closeStory} />
+    {#key openStory.storyId}
+      <StoryReader story={openStory} minutes={readingTimes.get(openStory.versionId)}
+        pinnedVersionId={openPinnedVersionId}
+        load={loadStory}
+        onpin={chat.pinStory} onunpin={chat.unpinStory}
+        onclose={closeStory} />
     {/key}
   {/if}
 </div>
