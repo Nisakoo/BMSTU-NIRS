@@ -124,10 +124,11 @@
 .sai-story-scroll{
   container-type:inline-size;
   flex:1;min-height:0;
-  padding:clamp(12px,1.5vw,22px);
+  padding:clamp(10px,1.5vw,22px);
   padding-bottom:max(24px,env(safe-area-inset-bottom));
   overflow:auto;
-  overscroll-behavior:contain;
+  overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;
 }
 .sai-story-paper{
   --sai-story-gutter:clamp(19px,5.5cqw,36px);
@@ -192,6 +193,10 @@
   font-size:14px;
   font-weight:750;
   cursor:pointer;
+}
+
+@media (width < 560px){
+  .sai-story-paper{border-radius:18px}
 }
 
 @media (min-width:1100px){

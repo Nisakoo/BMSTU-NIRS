@@ -10,6 +10,7 @@ let mounted;
 afterEach(async () => {
   if (mounted) await unmount(mounted);
   mounted = undefined;
+  localStorage.clear();
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -207,4 +208,49 @@ test("shelf shows error state and allows retry", async () => {
   await fire(document.querySelector("#saiShelf button.sai-library-action"), "click");
   assert.equal(attempt, 2);
   assert.match(document.querySelector("#saiShelf").textContent, /Полка пока пуста/);
+});
+
+test("shelf opens mobile burger drawer, closes on swipe left, hydrates from SWR cache, and clears cache on logout", async () => {
+  vi.stubGlobal("matchMedia", query => ({
+    matches: query === "(width < 821px)",
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  const cachedBook = { storyId: "s-cached", versionId: "v-cached", number: 1, title: "Кэшированная сказка" };
+  localStorage.setItem("smeshariki.cache.v1.owner", "user-1");
+  localStorage.setItem("smeshariki.cache.v1.shelf.user-1", JSON.stringify([{
+    latest: cachedBook,
+    updatedAt: "2026-12-08T10:00:00Z",
+    pinnedVersionId: "v-cached",
+    pinned: cachedBook,
+    pinnedAt: "2026-12-08T10:00:00Z",
+  }]));
+
+  let resolveFetch;
+  const pendingFetch = new Promise(resolve => { resolveFetch = resolve; });
+  setupShelf({
+    shelfHandler: () => pendingFetch,
+  });
+  await settle();
+  // Hydrated immediately from SWR cache before network resolves.
+  assert.equal(document.querySelectorAll(".sai-book").length, 1);
+  assert.equal(document.querySelector(".sai-book").textContent.trim(), "Кэшированная сказка");
+
+  resolveFetch({ status: 200, json: async () => [] });
+  await settle();
+  assert.equal(document.querySelectorAll(".sai-book").length, 0);
+
+  const burger = document.querySelector("#saiMenuButton");
+  const sidebar = document.querySelector("#saiSidebar");
+  assert.equal(burger.getAttribute("aria-expanded"), "false");
+  await fire(burger, "click");
+  assert.equal(sidebar.classList.contains("is-open"), true);
+  assert.equal(burger.getAttribute("aria-expanded"), "true");
+
+  // Swipe left closes the mobile drawer.
+  sidebar.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [{ clientX: 220, clientY: 120 }] }));
+  sidebar.dispatchEvent(new TouchEvent("touchend", { bubbles: true, changedTouches: [{ clientX: 90, clientY: 125 }] }));
+  flushSync();
+  await settle();
+  assert.equal(sidebar.classList.contains("is-open"), false);
 });

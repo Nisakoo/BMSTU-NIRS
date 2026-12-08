@@ -1,6 +1,21 @@
 import { readStoryRef, type AgentApi, type DialogEventType, type StoryRef, type StoryVersion } from "../../../entities/dialog";
 import { type AuthApi, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
 import { createStore } from "../../../shared/lib/store";
+import {
+  clearUserCache,
+  ensureCacheOwner,
+  readCachedDialogs,
+  readCachedStories,
+  readCachedStoryVersion,
+  readCachedTranscript,
+  removeCachedStoryVersions,
+  removeCachedTranscript,
+  updateCachedStoryPin,
+  writeCachedDialogs,
+  writeCachedStories,
+  writeCachedStoryVersion,
+  writeCachedTranscript,
+} from "../../../shared/lib/user-cache";
 import type { MessageActions } from "../../../widgets/chat-transcript";
 import { readVoice, saveVoice } from "./options";
 import { selectedDialog, rememberDialog, pendingTurn, clearTurn, writeTurn, PENDING_WINDOW_MS, type PendingTurn } from "./selection";
@@ -92,6 +107,7 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
 
   function login() {
     if (disposed) return;
+    clearUserCache();
     remember(null);
     destroy();
     navigate(LOGIN_PATH);
@@ -135,21 +151,37 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     if (getState().history === "failed") dispatch({ type: "history", value: "loading" });
     try {
       const dialogs = await withSession(() => api.listDialogs());
-      if (!disposed && request === historyRequest) dispatch({ type: "list", dialogs });
+      if (!disposed && request === historyRequest) {
+        const user = getState().user;
+        if (user) writeCachedDialogs(user.id, dialogs);
+        dispatch({ type: "list", dialogs });
+      }
     } catch {
-      if (!disposed && request === historyRequest) dispatch({ type: "history", value: "failed" });
+      if (!disposed && request === historyRequest && !getState().dialogs.length) {
+        dispatch({ type: "history", value: "failed" });
+      }
     }
   }
 
   async function listStories() {
-    if (disposed || !getState().user) return;
+    const user = getState().user;
+    if (disposed || !user) return;
+    if (getState().library.status === "loading" && !getState().library.stories.length) {
+      const cached = readCachedStories(user.id);
+      if (cached) dispatch({ type: "library", status: "loaded", stories: cached });
+    }
     const request = ++libraryRequest;
     if (getState().library.status === "failed") dispatch({ type: "library", status: "loading" });
     try {
       const stories = await withSession(() => api.listStories());
-      if (!disposed && request === libraryRequest) dispatch({ type: "library", status: "loaded", stories });
+      if (!disposed && request === libraryRequest) {
+        writeCachedStories(user.id, stories);
+        dispatch({ type: "library", status: "loaded", stories });
+      }
     } catch {
-      if (!disposed && request === libraryRequest) dispatch({ type: "library", status: "failed" });
+      if (!disposed && request === libraryRequest && !getState().library.stories.length) {
+        dispatch({ type: "library", status: "failed" });
+      }
     }
   }
 
@@ -166,6 +198,10 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
       // A history read can see the commit before the run status does. Keep the
       // pre-submit history until the saved answer can be matched by run ID.
       messages = messages.filter(message => message.id <= (pending.lastAnswer ?? 0));
+    } else {
+      const user = getState().user;
+      const dialogId = getState().dialogId;
+      if (user && dialogId) writeCachedTranscript(user.id, dialogId, story);
     }
     dispatch({
       type: "snapshot", title: story.title,
@@ -485,14 +521,43 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     }
   }
 
+  async function refreshOpenDialog(id: string) {
+    const version = generation;
+    try {
+      const story = await withSession(() => api.getMessages(id));
+      if (disposed || generation !== version || getState().dialogId !== id || activeTurn()) return;
+      showTranscript(story);
+    } catch (error) {
+      if (disposed || generation !== version || getState().dialogId !== id) return;
+      if (errorCode(error) === "not_found") {
+        const user = getState().user;
+        if (user) removeCachedTranscript(user.id, id);
+        notify("история не найдена", "error");
+        void list();
+      }
+    }
+  }
+
   async function open(id: string) {
     if (disposed || busy(getState()) || getState().dialogId === id) return;
+    const user = getState().user;
+    const cached = user ? readCachedTranscript(user.id, id) : null;
+    if (cached) {
+      window.clearTimeout(retryTimer);
+      stopStream();
+      dispatch({ type: "story", id, title: cached.title, messages: cached.messages.map(m => ({ ...m, complete: true })) });
+      remember(id);
+      connect(id);
+      void refreshOpenDialog(id);
+      return;
+    }
     dispatch({ type: "switch", pending: true });
     try {
       const story = await withSession(() => api.getMessages(id));
       if (disposed) return;
       window.clearTimeout(retryTimer);
       stopStream();
+      if (user) writeCachedTranscript(user.id, id, story);
       dispatch({ type: "story", id, title: story.title, messages: story.messages.map(m => ({ ...m, complete: true })) });
       remember(id);
       connect(id);
@@ -519,7 +584,10 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     }
     if (disposed) return;
     ++historyRequest;
+    const user = getState().user;
+    if (user) removeCachedTranscript(user.id, id);
     dispatch({ type: "removed", id });
+    if (user) writeCachedDialogs(user.id, getState().dialogs);
     if (getState().dialogId === id) {
       remember(null);
       await create();
@@ -585,7 +653,10 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
       notify("Не удалось подключиться. Скоро попробуем ещё раз", "error");
       return retry(() => start({ openStories }));
     }
+    ensureCacheOwner(session.user.id);
     dispatch({ type: "session", user: session.user });
+    const cachedDialogs = readCachedDialogs(session.user.id);
+    if (cachedDialogs) dispatch({ type: "list", dialogs: cachedDialogs });
     void list();
     if (openStories) void listStories();
     const saved = selectedDialog(session.user.id);
@@ -599,6 +670,7 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     dispatch({ type: "logout", pending: true });
     try {
       await auth.logout();
+      clearUserCache();
       login();
     } catch {
       dispatch({ type: "logout", pending: false });
@@ -623,10 +695,18 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   }
 
   function readStory(story: StoryRef) {
+    const user = getState().user;
+    const cached = user ? readCachedStoryVersion(user.id, story.storyId, story.versionId) : null;
+    if (cached) return Promise.resolve(cached);
     const key = JSON.stringify([story.storyId, story.versionId]);
     const current = storyRequests.get(key);
     if (current) return current;
     const request = withSession(() => api.getStoryVersion(story.storyId, story.versionId))
+      .then(version => {
+        const owner = getState().user;
+        if (owner) writeCachedStoryVersion(owner.id, version);
+        return version;
+      })
       .finally(() => storyRequests.delete(key));
     storyRequests.set(key, request);
     return request;
@@ -639,11 +719,14 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   async function pinStory(story: StoryRef) {
     await withSession(() => api.pinStoryVersion(story.storyId, story.versionId));
     if (!disposed) {
+      const pinnedAt = new Date().toISOString();
+      const user = getState().user;
+      if (user) updateCachedStoryPin(user.id, story.storyId, story, pinnedAt);
       dispatch({
         type: "story-pin-updated",
         storyId: story.storyId,
         pinned: story,
-        pinnedAt: new Date().toISOString(),
+        pinnedAt,
       });
     }
   }
@@ -651,6 +734,8 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   async function unpinStory(storyId: string) {
     await withSession(() => api.unpinStory(storyId));
     if (!disposed) {
+      const user = getState().user;
+      if (user) updateCachedStoryPin(user.id, storyId, null, null);
       dispatch({ type: "story-pin-updated", storyId, pinned: null, pinnedAt: null });
     }
   }
@@ -670,6 +755,8 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     }
     if (disposed) return false;
     ++libraryRequest;
+    const user = getState().user;
+    if (user) removeCachedStoryVersions(user.id, storyId);
     dispatch({ type: "story-deleted", id: storyId });
     return true;
   }

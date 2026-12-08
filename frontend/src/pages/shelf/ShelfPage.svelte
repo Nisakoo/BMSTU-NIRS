@@ -4,8 +4,10 @@
   import type { StoryRef } from "../../entities/dialog";
   import { STORIES_PATH } from "../../entities/session";
   import { PasswordSettings } from "../../features/password";
+  import { syncViewportHeight } from "../../shared/lib/viewport";
+  import { keepDialogFocus } from "../../shared/ui/dialog-focus";
   import { StoryReader, estimateReadingMinutes } from "../../widgets/story-reader";
-  import { WorkspaceRail } from "../../widgets/workspace-rail";
+  import { MobileDrawerNav, WorkspaceRail } from "../../widgets/workspace-rail";
   import readingRoomScene from "../../static/scenes/shelf-reading-room.webp";
   import type { createShelf } from "./model/shelf";
   import "./shelf.css";
@@ -22,6 +24,12 @@
   let store = $derived(shelf.store);
   let settings = $state(false);
   let settingsButton: HTMLButtonElement;
+  let sidebar = $state(false);
+  let narrow = $state(false);
+  let menuButton: HTMLButtonElement | undefined;
+  let drawerCloseButton = $state<HTMLButtonElement>();
+  let drawer: HTMLElement;
+  let swipeStart: { x: number; y: number } | null = null;
   let openStory = $state<StoryRef | null>(null);
   let storyTrigger: HTMLButtonElement | undefined;
   let shelfEl = $state<HTMLElement>();
@@ -71,7 +79,53 @@
     settingsButton.focus();
   }
 
+  async function openMenu() {
+    sidebar = true;
+    await tick();
+    drawerCloseButton?.focus();
+  }
+
+  async function closeMenu() {
+    if (!sidebar) return;
+    sidebar = false;
+    await tick();
+    menuButton?.focus();
+  }
+
+  function onTouchStart(event: TouchEvent) {
+    if (!narrow || !sidebar || event.touches.length !== 1) return;
+    swipeStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  }
+
+  function onTouchEnd(event: TouchEvent) {
+    if (!swipeStart || !narrow || !sidebar || event.changedTouches.length !== 1) {
+      swipeStart = null;
+      return;
+    }
+    const dx = swipeStart.x - event.changedTouches[0].clientX;
+    const dy = Math.abs(swipeStart.y - event.changedTouches[0].clientY);
+    swipeStart = null;
+    if (dx > 56 && dx > dy * 1.3) void closeMenu();
+  }
+
+  function handleKeys(event: KeyboardEvent) {
+    if (sidebar && narrow && !settings) keepDialogFocus(event, drawer);
+    if (event.key === "Escape" && !event.defaultPrevented && !settings && sidebar) {
+      event.preventDefault();
+      void closeMenu();
+    }
+  }
+
   onMount(() => {
+    const stopViewport = syncViewportHeight();
+    const media = window.matchMedia?.("(width < 821px)");
+    const syncMedia = () => {
+      narrow = media?.matches ?? false;
+      if (!narrow) sidebar = false;
+    };
+    syncMedia();
+    media?.addEventListener("change", syncMedia);
+
     let observer: ResizeObserver | undefined;
     const updateCols = (width: number) => {
       if (width > 0) {
@@ -90,15 +144,20 @@
     }
     void shelf.start();
     return () => {
+      stopViewport();
+      media?.removeEventListener("change", syncMedia);
       observer?.disconnect();
       shelf.destroy();
     };
   });
 </script>
 
+<svelte:document onkeydown={handleKeys} />
 <svelte:window onbeforeunload={shelf.destroy} />
 <div class="sai" class:with-story={openStory !== null} aria-label="Полка любимых сказок">
-  <aside class="sai-sidebar" aria-label="Навигация" inert={settings}>
+  <aside class="sai-sidebar" class:is-open={sidebar} id="saiSidebar" aria-label="Навигация" bind:this={drawer}
+    role={narrow ? "dialog" : undefined} aria-modal={narrow && sidebar ? true : undefined}
+    inert={settings || (narrow && !sidebar)} ontouchstart={onTouchStart} ontouchend={onTouchEnd}>
     <WorkspaceRail
       page="shelf"
       active="shelf"
@@ -108,11 +167,31 @@
       onOpenSettings={openSettings}
       onLogout={shelf.logout}
     />
+    <div class="sai-drawer-panel">
+      <MobileDrawerNav
+        page="shelf"
+        active="shelf"
+        user={$store.user}
+        loggingOut={$store.loggingOut}
+        bind:closeButton={drawerCloseButton}
+        onOpenSettings={openSettings}
+        onLogout={shelf.logout}
+        onClose={closeMenu}
+      />
+    </div>
   </aside>
+  <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть меню" tabindex="-1" hidden={!sidebar} onclick={closeMenu}></button>
   <PasswordSettings variant="chat" open={settings} onclose={closeSettings}
     changePassword={shelf.changePassword} isUnloading={shelf.isUnloading} />
-  <main class="sai-main" aria-label="Полка" inert={settings}>
+  <main class="sai-main" aria-label="Полка" inert={settings || (narrow && sidebar)}>
     <header class="sai-chat-head">
+      <button class="sai-menu-button" id="saiMenuButton" type="button" aria-label="Открыть меню"
+        aria-haspopup="dialog" aria-controls="saiSidebar" aria-expanded={sidebar}
+        bind:this={menuButton} onclick={openMenu}>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </button>
       <div class="sai-heading">
         <h1 class="sai-title" id="saiTitle">Полка</h1>
       </div>

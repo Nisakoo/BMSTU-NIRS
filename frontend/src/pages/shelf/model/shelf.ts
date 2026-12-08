@@ -1,6 +1,15 @@
 import type { AgentApi, StoryRef, StoryVersion } from "../../../entities/dialog";
 import { type AuthApi, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
 import { createStore } from "../../../shared/lib/store";
+import {
+  clearUserCache,
+  ensureCacheOwner,
+  readCachedShelf,
+  readCachedStoryVersion,
+  updateCachedStoryPin,
+  writeCachedShelf,
+  writeCachedStoryVersion,
+} from "../../../shared/lib/user-cache";
 import { initialShelfState, reduceShelf } from "./state";
 
 export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string) => void) {
@@ -16,6 +25,7 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
 
   function login() {
     if (disposed) return;
+    clearUserCache();
     destroy();
     navigate(LOGIN_PATH);
   }
@@ -43,14 +53,20 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
   }
 
   async function load() {
-    if (disposed) return;
+    const user = getState().user;
+    if (disposed || !user) return;
     const request = ++loadRequest;
     if (getState().status === "failed") dispatch({ type: "loading" });
     try {
       const stories = await withSession(() => api.listStories({ pinned: true }));
-      if (!disposed && request === loadRequest) dispatch({ type: "loaded", stories });
+      if (!disposed && request === loadRequest) {
+        writeCachedShelf(user.id, stories);
+        dispatch({ type: "loaded", stories });
+      }
     } catch {
-      if (!disposed && request === loadRequest) dispatch({ type: "failed" });
+      if (!disposed && request === loadRequest && !getState().stories.length) {
+        dispatch({ type: "failed" });
+      }
     }
   }
 
@@ -63,15 +79,26 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
       notify("Не удалось подключиться. Попробуйте ещё раз", "error");
       return;
     }
+    ensureCacheOwner(session.user.id);
     dispatch({ type: "session", user: session.user });
+    const cached = readCachedShelf(session.user.id);
+    if (cached) dispatch({ type: "loaded", stories: cached });
     await load();
   }
 
   function readStory(story: StoryRef) {
+    const user = getState().user;
+    const cached = user ? readCachedStoryVersion(user.id, story.storyId, story.versionId) : null;
+    if (cached) return Promise.resolve(cached);
     const key = JSON.stringify([story.storyId, story.versionId]);
     const current = storyRequests.get(key);
     if (current) return current;
     const request = withSession(() => api.getStoryVersion(story.storyId, story.versionId))
+      .then(version => {
+        const owner = getState().user;
+        if (owner) writeCachedStoryVersion(owner.id, version);
+        return version;
+      })
       .finally(() => storyRequests.delete(key));
     storyRequests.set(key, request);
     return request;
@@ -84,6 +111,8 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
   async function pin(story: StoryRef) {
     await withSession(() => api.pinStoryVersion(story.storyId, story.versionId));
     if (!disposed) {
+      const user = getState().user;
+      if (user) updateCachedStoryPin(user.id, story.storyId, story, new Date().toISOString());
       try {
         await load();
       } catch { /* Preserve optimistic reader state if list reload fails transiently. */ }
@@ -105,6 +134,8 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
     }
     if (disposed) return;
     ++loadRequest;
+    const user = getState().user;
+    if (user) updateCachedStoryPin(user.id, storyId, null, null);
     dispatch({ type: "unpinned", id: storyId });
   }
 
@@ -113,6 +144,7 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
     dispatch({ type: "logout", pending: true });
     try {
       await auth.logout();
+      clearUserCache();
       login();
     } catch {
       dispatch({ type: "logout", pending: false });

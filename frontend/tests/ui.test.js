@@ -420,7 +420,7 @@ test("a finished story opens its exact version and keeps generated markup inert"
   assert.deepEqual(paths, [versionPath]);
   pill.focus();
   await fire(pill, "click");
-  assert.deepEqual(paths, [versionPath, versionPath]);
+  assert.deepEqual(paths, [versionPath]);
   const reader = document.querySelector("dialog.sai-story-reader");
   assert.equal(reader.open, true);
   assert.equal(reader.querySelector("h3").textContent, "Начало");
@@ -2942,4 +2942,87 @@ test("deleting the open selection clears its UUID even if the replacement draft 
   assert.equal(ui.deleteRequests.length, 1);
   assert.equal(sessionStorage.getItem(sessionKey), null);
   assert.equal(ui.requests.length, 1);
+});
+
+test("submitting scrolls to bottom while streaming leaves reader position intact and scroll-down button returns to bottom", async () => {
+  const ui = await setup({ promise: Promise.resolve({ status: 202 }) });
+  let height = 2000;
+  vi.spyOn(HTMLDivElement.prototype, "scrollHeight", "get").mockImplementation(() => height);
+  vi.spyOn(HTMLDivElement.prototype, "clientHeight", "get").mockImplementation(() => 500);
+
+  // Scroll up manually: floating scroll-down button appears and jumps to bottom on click.
+  ui.messages.scrollTop = 100;
+  await fire(ui.messages, "scroll");
+  const down = document.querySelector(".sai-scroll-down");
+  assert.equal(down.hidden, false);
+  await fire(down, "click");
+  assert.equal(ui.messages.scrollTop, 2000);
+  assert.equal(down.hidden, true);
+
+  // Scroll up, then submit a message: sending scrolls to bottom, streaming does not.
+  ui.messages.scrollTop = 100;
+  await fire(ui.messages, "scroll");
+  input(ui.prompt, "Новая сказка");
+  await fire(ui.form, "submit");
+  assert.equal(ui.messages.scrollTop, 2000);
+
+  ui.messages.scrollTop = 240;
+  height = 2800;
+  ui.source.emit("message_delta", { delta: "Жили-были..." });
+  await settle();
+  assert.equal(ui.messages.scrollTop, 240);
+  assert.equal(down.hidden, false);
+});
+
+test("mobile drawer opens from burger, closes on swipe left, hides active-chat chips, uses Enter for newlines on touch, and clears SWR cache on logout", async () => {
+  const ui = await setup({ promise: Promise.resolve({ status: 202 }) }, {
+    listStatuses: [503],
+    initSession: () => {
+      vi.stubGlobal("matchMedia", query => ({
+        matches: query === "(width < 821px)" || query === "(hover: none) and (pointer: coarse)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      localStorage.setItem("smeshariki.cache.v1.owner", "user-1");
+      localStorage.setItem("smeshariki.cache.v1.dialogs.user-1", JSON.stringify([
+        { dialogId: "cached-1", title: "Кэш-история", updatedAt: "2026-12-08T10:00:00Z" },
+      ]));
+    },
+  });
+
+  // SWR cache hydrates dialog list immediately.
+  assert.match(ui.history.textContent, /Кэш-история/);
+
+  // Empty chat shows topic chips; touch Enter does not submit; submitting hides chips and blurs prompt.
+  const chipsWrap = document.querySelector(".sai-chips");
+  assert.equal(chipsWrap.hidden, false);
+  input(ui.prompt, "Первая строка");
+  ui.prompt.focus();
+  await fire(ui.prompt, "keydown", { key: "Enter", shiftKey: false });
+  assert.equal(ui.requests.filter(([p]) => p.endsWith("/messages")).length, 0);
+
+  await fire(ui.form, "submit");
+  assert.equal(ui.requests.filter(([p]) => p.endsWith("/messages")).length, 1);
+  assert.equal(chipsWrap.hidden, true);
+  assert.notEqual(document.activeElement, ui.prompt);
+
+  // Burger menu opens drawer and swipe-left closes it.
+  const burger = document.querySelector("#saiMenuButton");
+  await fire(burger, "click");
+  assert.equal(ui.sidebar.classList.contains("is-open"), true);
+  ui.sidebar.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [{ clientX: 240, clientY: 100 }] }));
+  ui.sidebar.dispatchEvent(new TouchEvent("touchend", { bubbles: true, changedTouches: [{ clientX: 110, clientY: 110 }] }));
+  flushSync();
+  await settle();
+  assert.equal(ui.sidebar.classList.contains("is-open"), false);
+
+  // Quick new button in mobile header starts a new chat once the turn finishes.
+  ui.source.emit("message_end");
+  await settle();
+  await fire(document.querySelector("#saiQuickNew"), "click");
+  assert.equal(chipsWrap.hidden, false);
+
+  // Logout clears SWR user cache.
+  await fire(document.querySelector(".sai-drawer-account .sai-logout"), "click");
+  assert.equal(localStorage.getItem("smeshariki.cache.v1.owner"), null);
 });

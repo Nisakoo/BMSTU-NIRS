@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { PasswordSettings } from "../../features/password";
+  import { syncViewportHeight } from "../../shared/lib/viewport";
   import { Transcript } from "../../widgets/chat-transcript";
   import { StoryReader, estimateReadingMinutes } from "../../widgets/story-reader";
   import type { StoryRef } from "../../entities/dialog";
@@ -23,6 +24,7 @@
   let sidebar = $state(false);
   let narrow = $state(false);
   let sidebarOpener: HTMLButtonElement | undefined;
+  let menuButton: HTMLButtonElement | undefined;
   let drawerCloseButton = $state<HTMLButtonElement>();
   let settings = $state(false);
   let settingsButton: HTMLButtonElement;
@@ -104,19 +106,28 @@
     syncViewUrl(false);
     void closeHistory();
   }
-  function showLibrary(trigger: HTMLButtonElement) {
+  function openStoriesView() {
     if (!library) reading = null;
     library = true;
     syncViewUrl(true);
+    void chat.listStories();
+  }
+  function showLibrary(trigger: HTMLButtonElement) {
+    openStoriesView();
     sidebarOpener = trigger;
     void closeHistory();
-    void chat.listStories();
   }
   async function showHome(trigger: HTMLButtonElement) {
     if (library) reading = null;
     library = false;
     syncViewUrl(false);
     sidebarOpener = trigger;
+    sidebar = true;
+    await tick();
+    drawerCloseButton?.focus();
+  }
+  async function openMenu() {
+    if (menuButton) sidebarOpener = menuButton;
     sidebar = true;
     await tick();
     drawerCloseButton?.focus();
@@ -128,6 +139,7 @@
     sidebarOpener?.focus();
   }
   onMount(() => {
+    const stopViewport = syncViewportHeight();
     const media = window.matchMedia?.("(width < 821px)");
     const sync = () => {
       narrow = media?.matches ?? false;
@@ -137,6 +149,7 @@
     media?.addEventListener("change", sync);
     void chat.start({ openStories: library });
     return () => {
+      stopViewport();
       media?.removeEventListener("change", sync);
       chat.destroy();
     };
@@ -144,20 +157,36 @@
 </script>
 <svelte:window onbeforeunload={chat.destroy} />
 <div class="sai" class:with-story={openStory !== null} class:with-history={sidebar} aria-label="Сервис генерации историй со Смешариками">
-  <Sidebar chat={$store} {locked} open={sidebar} {narrow} {settings} {openSettings} bind:drawerCloseButton {library} {showHome} {showLibrary} {create}
-    select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} close={closeHistory} />
+  <Sidebar chat={$store} {locked} open={sidebar} {narrow} {settings} {openSettings} bind:drawerCloseButton {library}
+    {showHome} {showLibrary} onChat={() => { if (library) reading = null; library = false; syncViewUrl(false); }} onStories={openStoriesView}
+    {create} select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} close={closeHistory} />
   <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть меню" tabindex="-1" hidden={!sidebar} onclick={closeHistory}></button>
   <PasswordSettings variant="chat" open={settings} onclose={closeSettings} changePassword={chat.changePassword} isUnloading={chat.isUnloading} />
   <main class="sai-main" aria-label={library ? "Мои сказки" : "Чат с ИИ"} inert={settings || (narrow && sidebar)}>
     <header class="sai-chat-head">
+      <button class="sai-menu-button" id="saiMenuButton" type="button" aria-label="Открыть меню"
+        aria-haspopup="dialog" aria-controls="saiSidebar" aria-expanded={sidebar}
+        bind:this={menuButton} onclick={openMenu}>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </button>
       <div class="sai-heading">
         <h1 class="sai-title" id="saiTitle" title={library ? "Мои сказки" : title}>{library ? "Мои сказки" : title}</h1>
       </div>
+      {#if !library}
+        <button class="sai-head-new" id="saiQuickNew" type="button" aria-label="Новая история" title="Новая история"
+          disabled={locked || !$store.user} onclick={create}>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+      {/if}
     </header>
     <div class="sai-generation" id="saiGeneration" hidden={library}>
       <News news={$store.news} dismiss={chat.dismissNews} {open} />
       {#key dialogId}
-        <Transcript {dialogId} transcriptLoaded={$store.transcriptLoaded} messages={$store.messages} submitting={$store.submitting} processing={$store.processing} greeting={$store.greeting} voice={$store.voice} {actions} {reportId} onreport={id => reportId = id} openVersionId={openStory?.versionId} onstory={showStory} {readingTimes} onstoryvisible={estimateStory} />
+        <Transcript {dialogId} transcriptLoaded={$store.transcriptLoaded} scrollSignal={$store.scrollSignal} messages={$store.messages} submitting={$store.submitting} processing={$store.processing} greeting={$store.greeting} voice={$store.voice} {actions} {reportId} onreport={id => reportId = id} openVersionId={openStory?.versionId} onstory={showStory} {readingTimes} onstoryvisible={estimateStory} />
       {/key}
       <div class="sai-notice" role="status" data-kind={$store.notice?.kind}>{$store.notice?.text ?? ""}</div>
       <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} welcome={$store.greeting} voice={$store.voice} {settings} chooseVoice={chat.chooseVoice} submit={chat.submit} />

@@ -26,12 +26,13 @@ const serviceWorker = {
         revision.update(file.type === "chunk" ? file.code : file.source);
       }
 
+      const buildHash = revision.digest("hex");
       const offlinePage = readFileSync(new URL("./src/app/pwa/offline.html", import.meta.url), "utf8");
       const worker = readFileSync(new URL("./src/app/pwa/service-worker.js", import.meta.url), "utf8");
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
-        source: `// Build ${revision.digest("hex")}\nconst offlinePage = ${JSON.stringify(offlinePage)};\n${worker}`,
+        source: `// Build ${buildHash}\nconst cacheName = ${JSON.stringify(`smeshariki-static-${buildHash.slice(0, 12)}`)};\nconst offlinePage = ${JSON.stringify(offlinePage)};\n${worker}`,
       });
     },
   },

@@ -20,6 +20,7 @@ export interface ChatState {
   switching: boolean;
   hydrating: boolean;
   transcriptLoaded: boolean;
+  scrollSignal: number;
   notice: { text: string; kind: NoticeKind } | null;
   dialogs: Dialogs;
   history: "loading" | "loaded" | "failed";
@@ -32,7 +33,7 @@ export interface ChatState {
 export const initialState: ChatState = {
   voice: "aidar", user: null, loggingOut: false, dialogId: null, title: "Новая история",
   messages: [], greeting: false, ready: false, submitting: false, processing: false,
-  hydrating: false, transcriptLoaded: false, switching: false, notice: null,
+  hydrating: false, transcriptLoaded: false, scrollSignal: 0, switching: false, notice: null,
   dialogs: [], history: "loading", library: { status: "loading", stories: [] }, deletingId: null, deletingStoryId: null, news: [],
 };
 
@@ -107,7 +108,7 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
     };
     case "story": return {
       ...s, transcriptLoaded: a.id !== null, dialogId: a.id, title: a.title ?? "Новая история", messages: a.messages,
-      greeting: a.messages.length === 0, hydrating: false, ready: false, processing: false, submitting: false,
+      greeting: a.messages.length === 0, scrollSignal: 0, hydrating: false, ready: false, processing: false, submitting: false,
     };
     case "connected": return { ...s, dialogId: a.id, switching: false, notice: null };
     case "ready": return { ...s, ready: true, notice: null };
@@ -116,6 +117,7 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
     case "rejected": return { ...s, submitting: false, notice: { text: "Не удалось отправить сообщение. Попробуйте ещё раз", kind: "error" } };
     case "accepted": return {
       ...s, submitting: false, processing: true, greeting: false,
+      scrollSignal: s.scrollSignal + 1,
       messages: [...s.messages, { role: "user", content: a.text, complete: true }],
       notice: s.ready ? null : s.notice,
     };

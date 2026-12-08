@@ -219,6 +219,11 @@
   .sai-book-unpin{display:none}
 }
 
+@media (width < 560px){
+  .sai-shelf-books{gap:12px;padding:0 8px}
+  .sai-book{height:calc(var(--book-h,204px) - 28px);padding:22px 12px 16px 20px}
+}
+
 @media (prefers-reduced-motion:reduce){
   .sai-book,.sai-book-unpin{transition:none}
 }

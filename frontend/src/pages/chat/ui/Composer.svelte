@@ -24,6 +24,9 @@
   let voiceMenu: HTMLDivElement;
   $effect(() => { if (disabled || settings) menu = null; });
   let revision = 0;
+  function isTouchInput() {
+    return window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches ?? false;
+  }
   function edit(value: string, topic = "") {
     revision++;
     draft = value;
@@ -64,7 +67,8 @@
     const sentPreset = preset;
     edit("");
     const clearedRevision = revision;
-    prompt.focus({ preventScroll: true });
+    if (isTouchInput()) prompt.blur();
+    else prompt.focus({ preventScroll: true });
     const accepted = await submit(sentDraft, length[0]);
     if (!accepted && revision === clearedRevision) edit(sentDraft, sentPreset);
   }
@@ -98,7 +102,7 @@
 </script>
 <svelte:document onclick={outside} onkeydown={keys} />
 <div class="sai-compose-wrap" class:is-welcome={welcome}>
-  <div class="sai-chips" role="group" aria-label="Темы историй">
+  <div class="sai-chips" role="group" aria-label="Темы историй" hidden={!welcome}>
     {#each Object.entries(presets) as [name, value], index (name)}
       <button class="sai-chip" class:is-selected={preset === name} type="button" aria-pressed={preset === name} {disabled}
         onclick={() => { edit(value, name); prompt.focus(); }}>
@@ -111,7 +115,7 @@
     <textarea class="sai-composer-measure" rows="1" readonly inert bind:this={measure}></textarea>
     <textarea id="saiPrompt" rows="1" placeholder="Идея для сказки" aria-label="Идея для истории"
       {disabled} bind:this={prompt} bind:value={() => draft, edit} onkeydown={e => {
-        if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+        if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || isTouchInput()) return;
         e.preventDefault();
         if (!waiting && !disabled) form.requestSubmit();
       }}></textarea>

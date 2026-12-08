@@ -1,19 +1,37 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { keepDialogFocus } from "../../../shared/ui/dialog-focus";
-  import { BrandMark } from "../../../shared/ui/brand";
-  import { WorkspaceRail } from "../../../widgets/workspace-rail";
+  import { MobileDrawerNav, WorkspaceRail } from "../../../widgets/workspace-rail";
   import type { ChatState } from "../model/state";
 
-  let { chat, locked, open, narrow, openSettings, settings, library, showHome, showLibrary, create, select, remove, reload, logout, close, drawerCloseButton = $bindable() }: {
+  let { chat, locked, open, narrow, openSettings, settings, library, showHome, showLibrary, onChat, onStories, create, select, remove, reload, logout, close, drawerCloseButton = $bindable() }: {
     chat: ChatState; locked: boolean; open: boolean; narrow: boolean; settings: boolean; drawerCloseButton: HTMLButtonElement | undefined;
     openSettings: (trigger: HTMLButtonElement) => void; create: () => void;
     select: (id: string) => void; remove: (id: string) => Promise<void>;
     reload: () => void; logout: () => void; close: () => void;
     library: boolean; showHome: (trigger: HTMLButtonElement) => void; showLibrary: (trigger: HTMLButtonElement) => void;
+    onChat: () => void; onStories: () => void;
   } = $props();
 
   let drawer: HTMLElement;
+  let swipeStart: { x: number; y: number } | null = null;
+
+  function onTouchStart(event: TouchEvent) {
+    if (!narrow || !open || event.touches.length !== 1) return;
+    swipeStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  }
+
+  function onTouchEnd(event: TouchEvent) {
+    if (!swipeStart || !narrow || !open || event.changedTouches.length !== 1) {
+      swipeStart = null;
+      return;
+    }
+    const dx = swipeStart.x - event.changedTouches[0].clientX;
+    const dy = Math.abs(swipeStart.y - event.changedTouches[0].clientY);
+    swipeStart = null;
+    if (dx > 56 && dx > dy * 1.3) close();
+  }
+
   function handleKeys(event: KeyboardEvent) {
     if (open && narrow && !settings) keepDialogFocus(event, drawer);
     if (event.key !== "Escape" || event.defaultPrevented || settings) return;
@@ -42,8 +60,9 @@
   }
 </script>
 <svelte:document onkeydown={handleKeys} />
-<aside class="sai-sidebar" class:is-open={open} id="saiSidebar" aria-label="Навигация" bind:this={drawer} role={narrow && open ? "dialog" : undefined}
-  aria-modal={narrow && open ? true : undefined} inert={settings}>
+<aside class="sai-sidebar" class:is-open={open} id="saiSidebar" aria-label="Навигация" bind:this={drawer}
+  role={narrow ? "dialog" : undefined} aria-modal={narrow && open ? true : undefined}
+  inert={settings || (narrow && !open)} ontouchstart={onTouchStart} ontouchend={onTouchEnd}>
   <WorkspaceRail
     page="chat"
     active={library ? "stories" : "chat"}
@@ -58,11 +77,18 @@
     onLogout={logout}
   />
   <div class="sai-history-panel" id="saiHistoryPanel">
-    <div class="sai-history-head">
-      <div class="sai-brand"><BrandMark /></div>
-      <button class="sai-history-dismiss" type="button" aria-label="Закрыть меню" bind:this={drawerCloseButton}
-        onclick={close}>×</button>
-    </div>
+    <MobileDrawerNav
+      page="chat"
+      active={library ? "stories" : "chat"}
+      user={chat.user}
+      loggingOut={chat.loggingOut}
+      bind:closeButton={drawerCloseButton}
+      {onChat}
+      {onStories}
+      onOpenSettings={openSettings}
+      onLogout={logout}
+      onClose={close}
+    />
     <button class="sai-new" id="saiNewStory" type="button" disabled={locked || !chat.user} onclick={() => { close(); create(); }}><span aria-hidden="true">+</span> Новая история</button>
     <h2 class="sai-history-title">История чатов</h2>
     <nav class="sai-history-wrap" aria-label="Сохранённые истории">
