@@ -6,7 +6,15 @@
     disabled: boolean; waiting: boolean; voice: string; chooseVoice: (id: string) => void;
     submit: (text: string, minutes: number | null) => Promise<boolean>; settings: boolean; welcome: boolean;
   } = $props();
-  const topicIcons = ["🤝", "🧭", "🌙", "🚀", "💗", "💡"];
+  const topics = Object.keys(presets) as Array<keyof typeof presets>;
+  const topicIcons: Record<keyof typeof presets, { color: string; path: string }> = {
+    "Про дружбу": { color: "#88dbbf", path: "M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 1 0 0 7ZM16 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5v1" },
+    "Приключение": { color: "#ffb081", path: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16.5 7.5l-3 6-6 3 3-6Z" },
+    "Перед сном": { color: "#ffda76", path: "M20 14a8.6 8.6 0 0 1-10-11A9.2 9.2 0 1 0 20 14ZM18 3v5m-2.5-2.5h5" },
+    "В космосе": { color: "#8ed9ff", path: "M8 13C10 7 15 3 21 3c0 6-4 11-10 13Zm0 0-5-1 3-4 5.5-1m-.5 9 1 5 4-3 1-5.5M7 17l-4 4m13-11a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z" },
+    "Про чувства": { color: "#ff98b4", path: "M12 21C10 19 2 14 2 8.7 2 3.3 8.5 1.5 12 6c3.5-4.5 10-2.7 10 2.7C22 14 14 19 12 21Z" },
+    "Поучительная": { color: "#c0aaff", path: "M9 17c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8ZM10 21h4m-2-4v-6m-2-2 2 2 2-2" },
+  };
   let draft = $state("");
   let preset = $state("");
   let step = $state(LENGTH_STEPS.length - 1);
@@ -61,7 +69,8 @@
   });
   async function send(event: SubmitEvent) {
     event.preventDefault();
-    if (disabled || waiting || !draft.trim()) return;
+    if (disabled || waiting) return;
+    if (!draft.trim()) return prompt.focus();
     menu = null;
     const sentDraft = draft;
     const sentPreset = preset;
@@ -101,12 +110,13 @@
   }
 </script>
 <svelte:document onclick={outside} onkeydown={keys} />
-<div class="sai-compose-wrap" class:is-welcome={welcome}>
+<div class="sai-compose-wrap">
   <div class="sai-chips" role="group" aria-label="Темы историй" hidden={!welcome}>
-    {#each Object.entries(presets) as [name, value], index (name)}
+    {#each topics as name (name)}
       <button class="sai-chip" class:is-selected={preset === name} type="button" aria-pressed={preset === name} {disabled}
-        onclick={() => { edit(value, name); prompt.focus(); }}>
-        <span class="sai-chip-icon" aria-hidden="true">{topicIcons[index]}</span>
+        onclick={() => { edit(presets[name], name); prompt.focus(); }}>
+        <svg class="sai-chip-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke={topicIcons[name].color}
+          stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d={topicIcons[name].path} /></svg>
         <span>{name}</span>
       </button>
     {/each}
@@ -123,6 +133,7 @@
       <button class="sai-voice-picker" id="saiVoiceButton" type="button" aria-haspopup="listbox" aria-expanded={menu === "voice"} aria-controls="saiVoiceMenu"
         aria-label={`Выбрать голос рассказчика, сейчас ${label}`} {disabled} bind:this={voiceButton} onclick={() => toggle("voice")}>
         <svg class="sai-voice-symbol" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span class="sai-option-label">Голос</span>
         <span id="saiVoiceValue">{label}</span>
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -138,18 +149,23 @@
     </div>
     <button class="sai-length-button" id="saiLengthButton" type="button" aria-haspopup="dialog" aria-expanded={menu === "length"} aria-controls="saiLengthPanel"
       aria-label={`Длина истории: ${length[1]}`} {disabled} bind:this={lengthButton} onclick={() => toggle("length")}>
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="saiLengthValue">{length[1]}</span>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="sai-option-label">Длина</span>
+      <span id="saiLengthValue">{length[1]}</span>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <div class="sai-length-panel" id="saiLengthPanel" role="dialog" aria-label="Длина истории" hidden={menu !== "length"} bind:this={lengthPanel}>
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="sai-length-title">Длина истории <span id="saiLengthCurrent">({length[1].toLowerCase()})</span></span>
       <div class="sai-length-dots" id="saiLengthDots" data-step={step} style:--progress={`${100 * step / (LENGTH_STEPS.length - 1)}%`}>
-        <i></i><i></i><i></i><i></i>
+        {#each LENGTH_STEPS as [, name], i (name)}
+          <span aria-hidden="true" class:chosen={i === step}>{name}</span>
+        {/each}
         <input type="range" id="saiLength" min="0" max="3" step="1" bind:value={step} bind:this={slider} aria-label="Длина истории" aria-valuetext={length[1]} {disabled}/>
       </div>
     </div>
     <button class="sai-send" type="submit" aria-label="Отправить" disabled={disabled || waiting}>
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12.4 20 5l-5.8 14-2.5-5.1L4 12.4Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m11.7 13.9 3.5-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
   </form>
 </div>

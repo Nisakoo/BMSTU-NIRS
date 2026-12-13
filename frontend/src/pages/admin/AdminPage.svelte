@@ -46,15 +46,15 @@
   <main class="adm-main" id="adminDashboard">
     <header class="adm-topbar">
       <h1 id="adminGreeting">{$model.user ? greetingFor(now()) + ", " + $model.user.login : "Здравствуйте"}</h1>
-    </header>
-    <div class="adm-toolbar" role="group" aria-labelledby="adminPeriodLabel">
-      <span class="adm-toolbar-label" id="adminPeriodLabel">Период отчёта</span>
-      <div class="adm-periods">
-        {#each PERIODS as period}
-          <button type="button" data-period={period} aria-pressed={$model.period === period} disabled={!$model.user || $model.loading} onclick={() => model.load(period)}>{period} дней</button>
-        {/each}
+      <div class="adm-toolbar" role="group" aria-labelledby="adminPeriodLabel">
+        <span class="adm-toolbar-label" id="adminPeriodLabel">Период отчёта</span>
+        <div class="adm-periods">
+          {#each PERIODS as period}
+            <button type="button" data-period={period} aria-pressed={$model.period === period} disabled={!$model.user || $model.loading} onclick={() => model.load(period)}>{period} дней</button>
+          {/each}
+        </div>
       </div>
-    </div>
+    </header>
     <section class="adm-error" id="adminError" role="alert" aria-live="assertive" hidden={!$model.error}>{$model.error}</section>
     <div id="adminContent" hidden={!$model.stats}>
       {#if $model.stats}

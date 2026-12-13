@@ -4,7 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark" />
-  <title>Нет подключения</title>
+  <meta name="theme-color" content="#0d1020" />
+  <title>Нет подключения — Смешарики AI</title>
   <style>
     body {
       margin: 0;
@@ -14,7 +15,7 @@
       min-height: 100dvh;
       display: grid;
       place-items: center;
-      background: #091828;
+      background: radial-gradient(ellipse at center, #20284b, #0d1020 70%);
       color: #f6f9ff;
       font: 1rem/1.5 system-ui, sans-serif;
       text-align: center;
@@ -24,16 +25,33 @@
       padding: 1.5rem;
     }
     .flower {
-      color: #ffd95a;
+      color: #ffda76;
       font-size: 2rem;
     }
     h1 {
       margin: .4rem 0 0;
-      font: 750 clamp(1.25rem, 4vw, 2rem)/1.2 "Trebuchet MS", system-ui, sans-serif;
+      font: 750 clamp(1.25rem, 4vw, 2rem)/1.2 system-ui, sans-serif;
     }
+    a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 48px;
+      padding: 0 24px;
+      margin-top: 24px;
+      border-radius: 14px;
+      color: #292030;
+      background: #ffda76;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    a:focus-visible { outline: 3px solid #8ed9ff; outline-offset: 4px; }
   </style>
 </head>
 <body>
-  <main><span class="flower" aria-hidden="true">✿</span><h1>Проверьте ваше подключение к Интернету</h1></main>
+  <main>
+    <span class="flower" aria-hidden="true">✿</span>
+    <h1>Проверьте ваше подключение к Интернету</h1>
+    <a href="">Попробовать снова</a>
+  </main>
 </body>
 </html>

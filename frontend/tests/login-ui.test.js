@@ -144,6 +144,22 @@ test("tabs switch between login and registration", async () => {
   assert.equal(elements.authPassword.getAttribute("autocomplete"), "current-password");
 });
 
+test("password visibility resets on tab change and submit without altering the entered password", async () => {
+  const { elements, api } = await mount();
+  fill(elements);
+  const reveal = document.querySelector(".auth-reveal");
+  flushSync(() => reveal.click());
+  assert.equal(elements.authPassword.type, "text");
+  assert.equal(elements.authPassword.value, "carrot123");
+  flushSync(() => elements.authTabRegister.click());
+  assert.equal(elements.authPassword.type, "password");
+  flushSync(() => elements.authTabLogin.click());
+  flushSync(() => reveal.click());
+  await submit(elements);
+  assert.equal(elements.authPassword.type, "password");
+  assert.equal(api.calls.at(-1)[1].password, "carrot123");
+});
+
 test("invalid fields are reported without a request", async () => {
   const { elements, api } = await mount();
 

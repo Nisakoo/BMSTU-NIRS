@@ -1,11 +1,11 @@
 @import "../../shared/ui/playful.css";
 
 :root {
-  --adm-bg: var(--play-night);
+  --adm-bg: var(--play-sky);
   --adm-panel: var(--play-surface);
   --adm-panel-strong: var(--play-raised);
   --adm-line: var(--play-divider);
-  --adm-line-bright: #526687;
+  --adm-line-bright: var(--play-line);
   --adm-text: var(--play-ink);
   --adm-muted: var(--play-muted);
   --adm-blue: var(--play-blue);
@@ -43,6 +43,8 @@ body {
   color: var(--adm-text);
   background: var(--adm-bg);
   font-family: var(--play-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .adm-shell {
@@ -66,8 +68,8 @@ body {
   grid-template-columns: auto minmax(0, 1fr);
   align-content: center;
   align-items: center;
-  column-gap: 8px;
-  font-size: 15px;
+  column-gap: 10px;
+  font-size: 19px;
 }
 
 .adm-brand > :first-child {
@@ -100,15 +102,21 @@ body {
   font-weight: 750;
 }
 
-.adm-nav a span {
+.adm-nav svg, .adm-metric-icon svg {
   flex: none;
-  color: currentColor;
-  font-size: 16px;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.adm-metric-icon svg { width: 16px; height: 16px; }
 
 .adm-nav a[aria-current="location"]{
-  background: var(--adm-panel-strong);
-  color: #c8edff;
+  background: var(--play-selection);
+  color: #d1c9ff;
 }
 
 .adm-sidebar-foot {
@@ -306,8 +314,8 @@ body {
   min-height: 44px;
   border: 0;
   border-radius: 14px;
-  background: var(--adm-blue);
-  color: #04101f;
+  background: var(--adm-yellow);
+  color: var(--play-on-yellow);
   font: inherit;
   font-size: 15px;
   font-weight: 800;
@@ -333,18 +341,27 @@ body {
   min-width: 0;
 }
 
+.adm-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+
 .adm-topbar h1 {
   margin: 0;
   color: var(--play-ink);
   overflow-wrap: anywhere;
-  font: 850 clamp(28px, 4vw, 42px)/1.14 var(--play-font);
+  font: 820 clamp(27px, 3vw, 36px)/1.14 var(--play-font);
   letter-spacing: -.035em;
 }
 
 .adm-toolbar {
   display: grid;
   gap: 7px;
-  margin: 16px 0 22px;
+  width: 100%;
 }
 
 .adm-toolbar-label {
@@ -376,8 +393,8 @@ body {
 }
 
 .adm-periods button[aria-pressed="true"] {
-  color: #c8edff;
-  background: var(--adm-panel-strong);
+  color: var(--play-on-yellow);
+  background: var(--play-yellow);
 }
 
 .adm-periods button:disabled {
@@ -411,7 +428,7 @@ body {
 .adm-panel-heading h2 {
   margin: 0;
   letter-spacing: -.025em;
-  font: 850 clamp(20px, 3vw, 26px)/1.15 var(--play-font);
+  font: 800 clamp(19px, 2vw, 22px)/1.15 var(--play-font);
 }
 
 .adm-comparison {
@@ -527,7 +544,7 @@ body {
 .adm-chart {
   position: relative;
   display: grid;
-  grid-auto-columns: minmax(23px, 1fr);
+  grid-auto-columns: minmax(36px, 1fr);
   grid-auto-flow: column;
   gap: clamp(2px, .7vw, 10px);
   align-items: end;
@@ -560,7 +577,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: clamp(9px, 1.3vw, 12px);
+  font-size: .75rem;
   font-weight: 700;
 }
 
@@ -571,7 +588,7 @@ body {
 .adm-chart-track {
   position: relative;
   display: block;
-  width: min(26px, 70%);
+  width: min(32px, 68%);
   height: 100%;
   margin: 0 auto;
 }
@@ -584,13 +601,7 @@ body {
   min-height: 12px;
   border: 1px solid rgba(148, 120, 255, .4);
   border-radius: 9px 9px 4px 4px;
-  background: var(--adm-blue);
-  animation: adm-grow .65s cubic-bezier(.22, .8, .24, 1) both;
-}
-
-@keyframes adm-grow {
-  from { max-height: 0; opacity: .25; }
-  to { max-height: 100%; opacity: 1; }
+  background: var(--adm-violet);
 }
 
 .adm-quality {
@@ -701,7 +712,7 @@ body {
   padding: 10px;
   border: 1px solid var(--adm-line);
   border-radius: 14px;
-  background: #132339;
+  background: var(--play-sky);
   color: var(--adm-muted);
   font-size: 12px;
 }
@@ -941,12 +952,19 @@ body {
   overflow: hidden;
 }
 
+@media (width < 390px) {
+  .adm-sidebar-foot { grid-template-columns: 1fr 1fr; }
+  .adm-chat-link { grid-column: 1 / -1; }
+  .adm-metric-icon { display: none; }
+  .adm-nav a { padding-inline: 5px; gap: 5px; }
+}
 @media (min-width: 580px) {
   .adm-nav {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .adm-toolbar {
+    width: auto;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1006,7 +1024,7 @@ body {
   .adm-shell {
     grid-template-columns: 220px minmax(0, 1fr);
     gap: clamp(18px, 3vw, 44px);
-    width: min(1480px, 100% - 44px);
+    width: min(1480px, 100% - 48px);
     padding-block: 22px 46px;
   }
 
@@ -1029,7 +1047,10 @@ body {
   }
 
   .adm-nav a {
-    padding-inline: 12px;
+    gap: 12px;
+    font-size: .96rem;
+    font-weight: 700;
+    padding-inline: 14px;
   }
 
   .adm-sidebar-foot {
@@ -1062,12 +1083,12 @@ body {
 }
 
 @media (hover:hover) and (pointer:fine){
-  .adm-nav a:hover{
+  .adm-nav a:hover:not([aria-current]){
     background: var(--adm-panel-strong);
     color: #c8edff;
   }
   .adm-chat-link:hover{
-    background: #1b3650;
+    background: var(--play-selection);
   }
   .adm-logout:hover{
     border-color: var(--adm-blue);
@@ -1083,7 +1104,7 @@ body {
     border-color: var(--adm-blue);
     color: var(--adm-blue);
   }
-  .adm-periods button:hover{
+  .adm-periods button:hover:not([aria-pressed="true"]){
     color: var(--adm-text);
   }
   .adm-report-action:hover:not(:disabled){

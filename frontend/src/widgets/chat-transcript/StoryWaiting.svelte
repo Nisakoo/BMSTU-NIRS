@@ -53,10 +53,10 @@
     width: min(15.5rem, calc(100% - 46px));
     min-height: 3.25rem;
     padding: .65rem 1rem;
-    border: 1px solid #2c516d;
+    border: 1px solid var(--play-line);
     border-radius: 20px 20px 20px 6px;
-    background: rgba(18, 48, 74, .9);
-    color: #c9e7f8;
+    background: var(--play-surface);
+    color: var(--play-ink);
     font: 600 .88rem/1.45 var(--play-body);
   }
   .sai-wait-dots { display: flex; align-items: center; gap: 3px; }
@@ -64,7 +64,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #83d5f8;
+    background: var(--play-yellow);
     animation: pulse 1.25s ease-in-out infinite;
   }
   .sai-wait-dots i:nth-child(2) { animation-delay: .16s; }

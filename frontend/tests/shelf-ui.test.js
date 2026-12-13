@@ -106,7 +106,7 @@ test("shelf redirects anonymous users to login and retries on 401 refresh", asyn
   assert.deepEqual(refreshed.redirects, []);
   assert.equal(shelfTries, 2);
   const empty = document.querySelector(".sai-shelf-empty");
-  assert.ok(empty?.querySelector(".sai-shelf-plank"));
+  assert.match(empty.textContent, /На полку/);
   assert.match(empty.textContent, /Полка пока пуста/);
   assert.equal(empty.querySelector("a")?.getAttribute("href"), "/?view=stories");
   assert.equal(empty.querySelector("a")?.textContent, "К сказкам");

@@ -1,52 +1,72 @@
+@import "@fontsource-variable/nunito";
+
 :root {
   color-scheme: dark;
-  --play-night: #091828;
-  --play-sky: #0d2439;
-  --play-surface: #14283e;
-  --play-raised: #1b334d;
-  --play-divider: #a9bfd326;
-  --play-line: #34536e;
-  --play-ink: #f6f9ff;
-  --play-muted: #a9bfd3;
-  --play-blue: #62d0ff;
-  --play-pink: #ff6db5;
-  --play-yellow: #ffd95a;
-  --play-green: #8ff0b0;
-  --play-violet: #b9a8ff;
-  --play-font: "Trebuchet MS", system-ui, sans-serif;
-  --play-body: system-ui, sans-serif;
+  --play-night: #0d1020;
+  --play-sky: #111527;
+  --play-surface: #1b2036;
+  --play-raised: #262d48;
+  --play-divider: #c7ceff1c;
+  --play-line: #3c4565;
+  --play-ink: #f8f8ff;
+  --play-muted: #acb3cc;
+  --play-blue: #8ed9ff;
+  --play-pink: #ff94bb;
+  --play-yellow: #ffda76;
+  --play-yellow-hover: #ffe59e;
+  --play-on-yellow: #292030;
+  --play-green: #86e2bf;
+  --play-violet: #b6adff;
+  --play-selection: #a597ff22;
+  --play-font: "Nunito Variable", system-ui, sans-serif;
+  --play-body: var(--play-font);
   --play-radius: 20px;
-  --play-modal-shadow: 0 16px 40px #02081470;
-
-  --brand-accent: var(--play-blue);
+  --play-modal-shadow: 0 16px 48px #05061180;
+  --brand-accent: var(--play-yellow);
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-drawer: cubic-bezier(.32, .72, 0, 1);
 }
 
-/* Keep overflow usable without drawing scrollbar tracks. */
-:where(*) {
-  scrollbar-width: none;
+html {
+  background: var(--play-night);
+  -webkit-text-size-adjust: 100%;
 }
 
-::-webkit-scrollbar {
-  display: none;
+:where(*) { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
+
+:where(button, a, summary) {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-@media (hover: none) {
-  :where(a, button, summary) {
-    -webkit-tap-highlight-color: transparent;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-}
+:where(button:enabled, a, summary) { cursor: pointer; }
+:where(button, a) { transition: scale 140ms var(--ease-out), background-color 140ms ease; }
+:where(button:enabled, a):active { scale: .98; }
 
 :where(a, button, input, textarea, summary):focus-visible {
   outline: 3px solid var(--play-blue);
   outline-offset: 3px;
 }
 
+::selection { background: #6558a7; color: white; }
+
+@media (prefers-contrast: more) {
+  :root {
+    --play-divider: #858aa6;
+    --play-line: #adb4d0;
+    --play-muted: #e1e4f6;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :where(*, *::before, *::after) {
     scroll-behavior: auto !important;
     animation-duration: .01ms !important;
-    transition-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
   }
+  :where(button:enabled, a):active { scale: none; }
 }

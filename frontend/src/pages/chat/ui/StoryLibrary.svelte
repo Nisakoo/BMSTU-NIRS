@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { StoryRef } from "../../../entities/dialog";
+  import { BookMotif, bookHash } from "../../../shared/ui/book";
   import { formatStoryDate } from "../../../shared/lib/format-date";
   import bedtimeScene from "../../../static/scenes/bedtime-stories.webp";
   import type { ChatState } from "../model/state";
@@ -15,6 +16,14 @@
     ongeneration: () => void;
     onreload: () => void;
   } = $props();
+
+  const normalize = (text: string) => text.toLowerCase().replaceAll("ё", "е").trim();
+  let search = $state("");
+  let searchField = $state<HTMLInputElement>();
+  let query = $derived(normalize(search));
+  let matches = $derived(query
+    ? library.stories.filter(item => normalize(item.latest.title).includes(query))
+    : library.stories);
 
   let confirming = $state<string | null>(null);
   let grid = $state<HTMLUListElement>();
@@ -45,10 +54,24 @@
 <svelte:document onkeydown={handleKeys} />
 <section class="sai-library" id="saiLibrary" aria-labelledby="saiTitle" aria-busy={library.status === "loading"} hidden={!open}>
   {#if library.stories.length}
+    <label class="sai-library-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5" />
+      </svg>
+      <input type="search" placeholder="Найти сказку" aria-label="Поиск по названию" bind:value={search} bind:this={searchField}
+        oninput={() => confirming = null} enterkeyhint="search" />
+    </label>
+    {#if !matches.length}
+      <div class="sai-library-status">
+        <p role="status">С таким названием сказок нет</p>
+        <button type="button" class="sai-library-action" onclick={() => { search = ""; searchField?.focus(); }}>Показать все сказки</button>
+      </div>
+    {/if}
     <ul class="sai-library-grid" bind:this={grid}>
-      {#each library.stories as item (item.latest.storyId)}
+      {#each matches as item (item.latest.storyId)}
         {@const story = item.latest}
         {@const pinned = item.pinnedVersionId !== null}
+        {@const tone = bookHash(story.storyId) % 5}
         {@const date = formatStoryDate(item.updatedAt)}
         <li class="sai-library-card" class:is-confirming={confirming === story.storyId}>
           {#if confirming === story.storyId}
@@ -64,8 +87,9 @@
               aria-expanded={openVersionId === story.versionId}
               aria-controls={openVersionId === story.versionId ? "saiStoryReader" : undefined}
               onclick={event => onstory(story, event.currentTarget)}>
+              <span class="sai-library-cover" data-tone={tone}><BookMotif {tone} /></span>
               <span class="sai-library-story-title">
-                <strong>{story.title}</strong>
+                <strong title={story.title}>{story.title}</strong>
                 {#if date || pinned}
                   <span class="sai-story-meta">
                     {#if date}<span>{date}</span>{/if}
@@ -93,8 +117,9 @@
       {/each}
     </ul>
   {:else if library.status === "loaded"}
-    <div class="sai-library-status">
-      <p>Сказок пока нет</p>
+    <div class="sai-library-status is-empty">
+      <h2>Сказок пока нет</h2>
+      <p>Здесь соберутся все сказки, которые ты сочинишь вместе со Смешариками.</p>
       <button type="button" class="sai-library-action" onclick={ongeneration}>Создать сказку</button>
     </div>
   {:else if library.status === "loading"}
@@ -107,6 +132,6 @@
     </div>
   {/if}
   <figure class="sai-scene sai-library-scene" aria-hidden="true">
-    <img src={bedtimeScene} alt="" loading="lazy" decoding="async" />
+    <img src={bedtimeScene} alt="" width="1120" height="625" loading="lazy" decoding="async" />
   </figure>
 </section>

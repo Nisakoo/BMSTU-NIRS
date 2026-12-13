@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ADMIN_PATH, CHAT_PATH, SHELF_PATH, STORIES_PATH, type User } from "../../entities/session";
+  import { BrandMark } from "../../shared/ui/brand";
   import "./workspace-rail.css";
 
   let {
@@ -60,28 +61,34 @@
 </script>
 
 <svelte:document onkeydown={handleKeys} onclick={dismissOutside} onfocusin={dismissOutside} />
+{#snippet home()}
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z" /></svg>
+  Главная
+{/snippet}
+{#snippet stories()}
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" /></svg>
+  Мои сказки
+{/snippet}
+
 <div class="sai-rail">
+  <div class="sai-brand"><BrandMark /></div>
   <nav class="sai-workspace-nav" aria-label="Разделы">
     {#if page === "chat"}
-      <button class="sai-rail-button" id="saiHome" type="button" aria-controls="saiHistoryPanel saiGeneration" aria-label="Главная"
+      <button class="sai-rail-button" id="saiHome" type="button" aria-controls="saiRecent saiGeneration" aria-label="Главная"
         aria-haspopup={narrow ? "dialog" : undefined} aria-expanded={historyOpen}
         aria-current={active === "chat" ? "page" : undefined} onclick={event => onHome?.(event.currentTarget)}>
-        <span class="sai-rail-home" aria-hidden="true"></span>
-        <span class="sai-rail-tip" aria-hidden="true">Главная</span>
+        {@render home()}
       </button>
       <button class="sai-rail-button" id="saiStoriesNav" type="button" aria-controls="saiLibrary" aria-label="Мои сказки"
         aria-current={active === "stories" ? "page" : undefined} disabled={!user} onclick={event => onStories?.(event.currentTarget)}>
-        <span class="sai-story-icon sai-rail-book" aria-hidden="true"><span></span></span>
-        <span class="sai-rail-tip" aria-hidden="true">Мои сказки</span>
+        {@render stories()}
       </button>
     {:else}
       <a class="sai-rail-button" id="saiHome" href={CHAT_PATH} aria-label="Главная">
-        <span class="sai-rail-home" aria-hidden="true"></span>
-        <span class="sai-rail-tip" aria-hidden="true">Главная</span>
+        {@render home()}
       </a>
       <a class="sai-rail-button" id="saiStoriesNav" href={STORIES_PATH} aria-label="Мои сказки">
-        <span class="sai-story-icon sai-rail-book" aria-hidden="true"><span></span></span>
-        <span class="sai-rail-tip" aria-hidden="true">Мои сказки</span>
+        {@render stories()}
       </a>
     {/if}
     <a class="sai-rail-button" id="saiShelfNav" href={SHELF_PATH} aria-label="Полка"
@@ -89,7 +96,7 @@
       <svg class="sai-rail-shelf" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
       </svg>
-      <span class="sai-rail-tip" aria-hidden="true">Полка</span>
+      Полка
     </a>
   </nav>
   <div class="sai-account" bind:this={account} style:--avatar-hue={avatarHue} hidden={!user}>
@@ -97,6 +104,10 @@
       aria-expanded={accountOpen} aria-controls="saiAccount" aria-label={`Меню аккаунта: ${login}`} title={login}
       onclick={() => accountOpen = !accountOpen}>
       <span class="sai-user-avatar" aria-hidden="true">{initials}</span>
+      <strong class="sai-account-label">{login}</strong>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="m7 10 5-5 5 5m-10 4 5 5 5-5" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
     </button>
     <div class="sai-account-panel" id="saiAccount" role="group" aria-label="Аккаунт" hidden={!accountOpen}>
       <div class="sai-account-identity">

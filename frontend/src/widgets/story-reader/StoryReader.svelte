@@ -102,7 +102,7 @@
   <div class="sai-story-reader-bar">
     <button type="button" class="sai-story-pin" class:is-active={isCurrentPinned}
       aria-label={isCurrentPinned ? "Убрать с полки" : "На полку"}
-      aria-pressed={isCurrentPinned} disabled={pinBusy || currentPinnedId === undefined} onclick={togglePin}>
+      aria-pressed={isCurrentPinned} aria-disabled={pinBusy} disabled={currentPinnedId === undefined} onclick={togglePin}>
       <svg viewBox="0 0 24 24" fill={isCurrentPinned ? "currentColor" : "none"} aria-hidden="true">
         <path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
       </svg>

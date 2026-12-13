@@ -1,0 +1,30 @@
+.sai-library-cover, .sai-book {
+  --book-color: #274577;
+  --book-accent: #a6e0ff;
+}
+:is(.sai-library-cover, .sai-book)[data-tone="1"] {
+  --book-color: #713855;
+  --book-accent: #ffd4b2;
+}
+:is(.sai-library-cover, .sai-book)[data-tone="2"] {
+  --book-color: #4c3e83;
+  --book-accent: #efdaff;
+}
+:is(.sai-library-cover, .sai-book)[data-tone="3"] {
+  --book-color: #1f5753;
+  --book-accent: #b9f4d9;
+}
+:is(.sai-library-cover, .sai-book)[data-tone="4"] {
+  --book-color: #784231;
+  --book-accent: #ffdd9c;
+}
+.sai-library-cover {
+  width: 50px;
+  height: 68px;
+  padding: 2px 3px 2px 6px;
+  flex: none;
+  color: var(--book-accent);
+  background: linear-gradient(145deg, #ffffff12, #06081930), var(--book-color);
+  border-radius: 3px 8px 8px 3px;
+  box-shadow: inset 5px 0 #070b233b, inset 6px 0 #ffffff1a, 0 3px 10px #080b183b;
+}

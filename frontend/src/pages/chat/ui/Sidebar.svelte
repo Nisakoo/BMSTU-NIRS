@@ -4,12 +4,13 @@
   import { MobileDrawerNav, WorkspaceRail } from "../../../widgets/workspace-rail";
   import type { ChatState } from "../model/state";
 
-  let { chat, locked, open, narrow, openSettings, settings, library, showHome, showLibrary, onChat, onStories, create, select, remove, reload, logout, close, drawerCloseButton = $bindable() }: {
+  let { chat, locked, open, narrow, openSettings, settings, library, showHome, toggleHistory, onChat, onStories, create, select, remove, reload, logout, close, drawerCloseButton = $bindable() }: {
     chat: ChatState; locked: boolean; open: boolean; narrow: boolean; settings: boolean; drawerCloseButton: HTMLButtonElement | undefined;
     openSettings: (trigger: HTMLButtonElement) => void; create: () => void;
     select: (id: string) => void; remove: (id: string) => Promise<void>;
     reload: () => void; logout: () => void; close: () => void;
-    library: boolean; showHome: (trigger: HTMLButtonElement) => void; showLibrary: (trigger: HTMLButtonElement) => void;
+    library: boolean; showHome: () => void;
+    toggleHistory: () => void;
     onChat: () => void; onStories: () => void;
   } = $props();
 
@@ -38,7 +39,7 @@
     if (confirming && !chat.deletingId) {
       event.preventDefault();
       void cancel();
-    } else if (open && (narrow || drawer.contains(document.activeElement))) {
+    } else if (open && narrow) {
       event.preventDefault();
       close();
     }
@@ -72,7 +73,7 @@
     {narrow}
     historyOpen={open}
     onHome={showHome}
-    onStories={showLibrary}
+    {onStories}
     onOpenSettings={openSettings}
     onLogout={logout}
   />
@@ -89,9 +90,18 @@
       onLogout={logout}
       onClose={close}
     />
-    <button class="sai-new" id="saiNewStory" type="button" disabled={locked || !chat.user} onclick={() => { close(); create(); }}><span aria-hidden="true">+</span> Новая история</button>
-    <h2 class="sai-history-title">История чатов</h2>
-    <nav class="sai-history-wrap" aria-label="Сохранённые истории">
+    <button class="sai-new" id="saiNewStory" type="button" disabled={locked || !chat.user} onclick={() => { if (narrow) close(); create(); }}><span aria-hidden="true">+</span> Новая история</button>
+    <h2 class="sai-history-title">
+      {#if narrow}
+        История чатов
+      {:else}
+        <button type="button" aria-expanded={open} aria-controls="saiRecent" onclick={toggleHistory}>
+          История чатов
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      {/if}
+    </h2>
+    <nav class="sai-history-wrap" id="saiRecent" hidden={!open} aria-label="Сохранённые истории">
       <ul class="sai-history" id="saiHistory" bind:this={rows}>
         {#each chat.dialogs as item (item.dialogId)}
           {@const label = item.title ?? "Без названия"}
@@ -102,7 +112,7 @@
               <button type="button" class="sai-history-confirm-cancel" disabled={locked} bind:this={cancelButton} onclick={cancel}>Отмена</button>
             {:else}
               <button type="button" class="sai-history-item" title={label} aria-current={item.dialogId === chat.dialogId ? "true" : undefined} disabled={locked}
-                onclick={() => { close(); select(item.dialogId); }}>{label}</button>
+                onclick={() => { if (narrow) close(); select(item.dialogId); }}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none"><path d="M20.8 12a8.8 8.8 0 0 1-12.7 7.9L3 21l1.2-5A8.8 8.8 0 1 1 20.8 12Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg><span>{label}</span></button>
               <button type="button" class="sai-history-delete" data-id={item.dialogId} aria-label={`Удалить историю «${label}»`} title="Удалить историю" disabled={locked} onclick={() => ask(item.dialogId)}></button>
             {/if}
           </li>

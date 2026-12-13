@@ -5,6 +5,7 @@
   import { STORIES_PATH } from "../../entities/session";
   import { PasswordSettings } from "../../features/password";
   import { syncViewportHeight } from "../../shared/lib/viewport";
+  import { BookMotif, bookHash } from "../../shared/ui/book";
   import { keepDialogFocus } from "../../shared/ui/dialog-focus";
   import { StoryReader, estimateReadingMinutes } from "../../widgets/story-reader";
   import { MobileDrawerNav, WorkspaceRail } from "../../widgets/workspace-rail";
@@ -13,12 +14,6 @@
   import "./shelf.css";
 
   const BOOK_HEIGHTS = [196, 206, 214, 200];
-
-  function bookHash(id: string): number {
-    let hash = 0;
-    for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
-    return Math.abs(hash);
-  }
 
   let { model: shelf }: { model: ReturnType<typeof createShelf> } = $props();
   let store = $derived(shelf.store);
@@ -69,7 +64,7 @@
   }
 
   function openSettings(trigger: HTMLButtonElement) {
-    settingsButton = trigger;
+    settingsButton = narrow && menuButton ? menuButton : trigger;
     settings = true;
   }
 
@@ -183,7 +178,7 @@
   <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть меню" tabindex="-1" hidden={!sidebar} onclick={closeMenu}></button>
   <PasswordSettings variant="chat" open={settings} onclose={closeSettings}
     changePassword={shelf.changePassword} isUnloading={shelf.isUnloading} />
-  <main class="sai-main" aria-label="Полка" inert={settings || (narrow && sidebar)}>
+  <main class="sai-main is-library" aria-label="Полка" inert={settings || (narrow && sidebar)}>
     <header class="sai-chat-head">
       <button class="sai-menu-button" id="saiMenuButton" type="button" aria-label="Открыть меню"
         aria-haspopup="dialog" aria-controls="saiSidebar" aria-expanded={sidebar}
@@ -215,8 +210,9 @@
                       aria-expanded={openStory?.versionId === pinned.versionId}
                       aria-controls={openStory?.versionId === pinned.versionId ? "saiStoryReader" : undefined}
                       onclick={event => showStory(pinned, event.currentTarget)}>
+                      <span class="sai-book-motif"><BookMotif {tone} /></span>
                       <span class="sai-book-ribbon" aria-hidden="true"></span>
-                      <strong class="sai-book-title">{pinned.title}</strong>
+                      <strong class="sai-book-title" title={pinned.title}>{pinned.title}</strong>
                     </button>
                     <button type="button" class="sai-book-unpin"
                       aria-label={`Убрать «${pinned.title}» с полки`} title="Убрать с полки"
@@ -234,12 +230,9 @@
           {/each}
         </div>
       {:else if $store.status === "loaded"}
-        <div class="sai-shelf-empty">
-          <div class="sai-shelf-empty-stage" aria-hidden="true">
-            <div class="sai-book-ghost"></div>
-            <div class="sai-shelf-plank"></div>
-          </div>
-          <p>Полка пока пуста</p>
+        <div class="sai-library-status sai-shelf-empty is-empty">
+          <h2>Полка пока пуста</h2>
+          <p>Открой любимую сказку и нажми «На полку», чтобы легко найти её здесь.</p>
           <a class="sai-library-action" href={STORIES_PATH}>К сказкам</a>
         </div>
       {:else if $store.status === "loading"}
@@ -252,7 +245,7 @@
         </div>
       {/if}
       <figure class="sai-scene sai-shelf-scene" aria-hidden="true">
-        <img src={readingRoomScene} alt="" loading="lazy" decoding="async" />
+        <img src={readingRoomScene} alt="" width="1120" height="625" loading="lazy" decoding="async" />
       </figure>
     </section>
     <div class="sai-notice" role="status" data-kind={$store.notice?.kind}>{$store.notice?.text ?? ""}</div>

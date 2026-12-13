@@ -18,9 +18,12 @@
   onDestroy(() => window.clearTimeout(stopTimer));
 </script>
 
-<div class="star-hit-area">
-  <button class="star-trigger" type="button" aria-label="Запустить звездопад" title="Запустить звездопад" onclick={start}></button>
-</div>
+<button class="star-trigger" type="button" aria-label="Запустить звездопад" title="Запустить звездопад" onclick={start}>
+  <svg viewBox="0 0 88 88" fill="currentColor" aria-hidden="true">
+    <path d="M47 10a33 33 0 1 0 26 51A34 34 0 0 1 47 10Z" />
+    <path d="M71 14q1 10 9 11-8 1-9 11-1-10-9-11 8-1 9-11ZM60 35q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7Z"/>
+  </svg>
+</button>
 
 {#if show}
   {#key show}
@@ -33,60 +36,36 @@
 {/if}
 
 <style>
-  .star-hit-area {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    container-type: size;
-    pointer-events: none;
-  }
-
   .star-trigger {
     position: absolute;
-    top: max(36px, calc(env(safe-area-inset-top) + 22px));
-    left: max(34px, calc(env(safe-area-inset-left) + 20px));
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
+    top: max(9%, env(safe-area-inset-top));
+    right: 14%;
+    width: clamp(54px, 6vw, 100px);
+    aspect-ratio: 1;
     padding: 0;
     border: 0;
     border-radius: 50%;
+    color: #ffe7a0;
     background: transparent;
-    cursor: pointer;
-    pointer-events: auto;
-    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 0 18px #ffd77266);
   }
 
-  .star-trigger::before {
-    content: "";
-    width: 20px;
-    height: 23px;
-    background: #e6ca8e;
-    clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
-  }
+  svg { display: block; width: 100%; }
 
-  .star-trigger:focus-visible::before {
-    background: var(--play-yellow);
-  }
-
-  @media (min-width: 900px) {
+  @media (width < 900px), (height < 540px) {
     .star-trigger {
-      /* Match the four-pointed star at (99, 102) in the 1280 × 853 night backdrop. */
-      --cover-width: max(100cqw, calc(100cqh * 1280 / 853));
-      left: max(28px, calc(50% - var(--cover-width) * .42266));
-      top: max(28px, calc(100% - var(--cover-width) * .58672));
+      top: max(8px, env(safe-area-inset-top));
+      right: max(18px, env(safe-area-inset-right));
+      width: 48px;
     }
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .star-trigger:hover::before {
-      background: var(--play-yellow);
-    }
+    .star-trigger:hover { color: #fff6d7; }
   }
 
   .starfall {
-    position: fixed;
+    position: absolute;
     inset: 0;
     overflow: hidden;
     pointer-events: none;

@@ -68,7 +68,7 @@
           <img src={krosh} alt="Крош" width="420" height="420" decoding="async" />
         </div>
         <div class="sai-krosh-say">
-          <h2>Ёлки‑иголки,<br /><span>привет!</span></h2>
+          <h2>Ёлки‑иголки, <span>привет!</span></h2>
           <p>Напиши идею или выбери тему. Вместе сочиним сказку!</p>
         </div>
       </div>

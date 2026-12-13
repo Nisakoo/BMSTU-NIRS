@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { BookMotif, bookHash } from "../../shared/ui/book";
   import { onMount } from "svelte";
   import type { StoryRef } from "../../entities/dialog";
 
@@ -10,6 +11,7 @@
     onvisible: (story: StoryRef) => void;
   } = $props();
   let button: HTMLButtonElement;
+  let tone = $derived(bookHash(story.storyId) % 5);
   let details = $derived([
     minutes === undefined ? "" : `${minutes} мин чтения`,
     story.number > 1 ? `Версия ${story.number}` : "",
@@ -34,10 +36,10 @@
 <button class="sai-story-pill" type="button" aria-haspopup="dialog"
   aria-expanded={expanded} aria-controls={expanded ? "saiStoryReader" : undefined}
   bind:this={button} onclick={event => onopen(story, event.currentTarget)}>
-  <span class="sai-story-icon" aria-hidden="true"><span></span></span>
+  <span class="sai-library-cover" data-tone={tone}><BookMotif {tone} /></span>
   <span class="sai-story-pill-label">
-    <strong>{story.title}</strong>
+    <strong title={story.title}>{story.title}</strong>
     {#if details}<span>{details}</span>{/if}
   </span>
-  <span class="sai-story-arrow" aria-hidden="true"></span>
+  <span class="sai-story-action">Читать <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
 </button>

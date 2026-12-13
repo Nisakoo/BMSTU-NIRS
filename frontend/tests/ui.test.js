@@ -534,6 +534,73 @@ test("the library replaces a story with its committed revision while chat links 
   assert.match(document.querySelector(".sai-story-source").textContent, /version-1$/);
 });
 
+test("library search matches Ё and Е locally, then clears without reloading stories", async () => {
+  let calls = 0;
+  await setup(deferred(), {
+    readLibrary: () => {
+      calls++;
+      return {
+        status: 200,
+        json: async () => ["Ёжик и звёзды", "Мечта Кроша"].map((title, i) => ({
+          latest: { title, story_id: `story-${i}`, version_id: `v-${i}`, number: 1 },
+          updated_at: "2026-12-08T10:00:00Z", pinned_version_id: null,
+        })),
+      };
+    },
+  });
+  await fire(document.querySelector("#saiStoriesNav"), "click");
+  const search = document.querySelector("#saiLibrary input[type=search]");
+  await fire(document.querySelector(".sai-skip"), "click");
+  assert.equal(document.activeElement, search);
+  const titles = () => [...document.querySelectorAll(".sai-library-story strong")].map(el => el.textContent);
+  input(search, " ежик ");
+  assert.deepEqual(titles(), ["Ёжик и звёзды"]);
+  input(search, "Нюша");
+  assert.deepEqual(titles(), []);
+  await fire(document.querySelector("#saiLibrary .sai-library-action"), "click");
+  assert.equal(document.activeElement, search);
+  assert.equal(search.value, "");
+  assert.deepEqual(titles(), ["Ёжик и звёзды", "Мечта Кроша"]);
+  assert.equal(calls, 1);
+  await fire(document.querySelector("#saiHome"), "click");
+});
+
+test("desktop reader keeps keyboard focus and ignores repeated clicks while pinning", async () => {
+  const latest = { story_id: "story-1", version_id: "v-1", number: 1, title: "На закате" };
+  const pending = deferred();
+  const pinStory = vi.fn(() => pending.promise);
+  await setup(deferred(), {
+    initSession: () => vi.stubGlobal("matchMedia", query => ({
+      matches: query === "(min-width: 1100px)", addEventListener() {}, removeEventListener() {},
+    })),
+    readLibrary: () => ({
+      status: 200, json: async () => [{ latest, updated_at: "2026-12-08T10:00:00Z", pinned_version_id: null }],
+    }),
+    readVersion: () => ({
+      status: 200, json: async () => ({ ...latest, text: "Уже вечерело.", format: "plain_text", pinned_version_id: null }),
+    }),
+    pinStory,
+  });
+  await fire(document.querySelector("#saiStoriesNav"), "click");
+  const story = document.querySelector(".sai-library-story");
+  await fire(story, "click");
+  const pin = document.querySelector(".sai-story-pin");
+  pin.focus();
+  await fire(pin, "click");
+  assert.equal(pin.disabled, false);
+  assert.equal(pin.getAttribute("aria-disabled"), "true");
+  await fire(pin, "click");
+  assert.equal(pinStory.mock.calls.length, 1);
+  pending.resolve({ status: 204 });
+  await settle();
+  assert.equal(pin.getAttribute("aria-pressed"), "true");
+  assert.equal(document.activeElement, pin);
+  await fire(pin, "keydown", { key: "Escape" });
+  assert.equal(document.querySelector(".sai-story-reader"), null);
+  assert.equal(document.activeElement, story);
+  await fire(document.querySelector("#saiHome"), "click");
+});
+
 test("My Stories displays shelf bookmark icon, deletes stories with confirmation, and reader pins cleanly", async () => {
   const first = { story_id: "story-1", version_id: "version-1", number: 1, title: "Тайна совы (черновик)" };
   const second = { story_id: "story-1", version_id: "version-2", number: 2, title: "Тайна совы" };
@@ -1250,24 +1317,43 @@ test("a 401 on the story list refreshes the session and retries once", async () 
   assert.deepEqual(ui.redirects, []);
 });
 
-test("the history panel opens from Home and closes on choice or backdrop", async () => {
+test("desktop history stays accessible after selection and Home reopens a collapsed list", async () => {
   const ui = await setup(deferred(), { dialogs: SAVED, transcripts: { "d-2": transcript("Ракета", []) } });
+  const list = ui.document.querySelector("#saiRecent");
+  const disclosure = ui.document.querySelector(".sai-history-title button");
   assert.equal(ui.toggle.getAttribute("aria-label"), "Главная");
-  assert.equal(ui.document.querySelector("#saiHistoryToggle"), null);
-  fire(ui.toggle, "click");
-  assert.equal(ui.sidebar.classList.contains("is-open"), true);
-  assert.equal(ui.backdrop.hidden, false);
-  assert.equal(ui.toggle.getAttribute("aria-expanded"), "true");
-
-  fire(ui.backdrop, "click");
-  assert.equal(ui.sidebar.classList.contains("is-open"), false);
+  assert.equal(list.hidden, false);
   assert.equal(ui.backdrop.hidden, true);
-  assert.equal(ui.toggle.getAttribute("aria-expanded"), "false");
+  await fire(ui.document.querySelector(".sai-skip"), "click");
+  assert.equal(ui.document.activeElement, ui.prompt);
+  await fire(ui.historyItems()[0], "click");
+  assert.equal(list.hidden, false);
+  assert.equal(ui.title.textContent, "Ракета");
 
-  fire(ui.toggle, "click");
-  fire(ui.historyItems()[0], "click");
-  await settle();
-  assert.equal(ui.sidebar.classList.contains("is-open"), false);
+  await fire(disclosure, "click");
+  assert.equal(list.hidden, true);
+  assert.equal(disclosure.getAttribute("aria-expanded"), "false");
+  await fire(ui.toggle, "click");
+  assert.equal(list.hidden, false);
+  assert.equal(disclosure.getAttribute("aria-expanded"), "true");
+});
+
+test("a phone can resume the latest conversation without creating or submitting another story", async () => {
+  const ui = await setup(deferred(), {
+    dialogs: SAVED,
+    transcripts: { "d-2": transcript("Ракета", [{ id: 1, role: "user", content: "В космос!", feedback: null }]) },
+    initSession: () => vi.stubGlobal("matchMedia", query => ({
+      matches: query === "(width < 821px)", addEventListener() {}, removeEventListener() {},
+    })),
+  });
+  const resume = document.querySelector(".sai-resume");
+  assert.match(resume.textContent, /Ракета/);
+  const requests = ui.requests.length;
+  await fire(resume, "click");
+  assert.equal(ui.requests.length, requests);
+  assert.equal(ui.title.textContent, "Ракета");
+  assert.equal(document.querySelector(".sai-resume"), null);
+  assert.equal(ui.prompt.value, "");
 });
 
 test("a guest never requests the story list", async () => {
@@ -3010,6 +3096,11 @@ test("mobile drawer opens from burger, closes on swipe left, hides active-chat c
   const burger = document.querySelector("#saiMenuButton");
   await fire(burger, "click");
   assert.equal(ui.sidebar.classList.contains("is-open"), true);
+  assert.equal(ui.backdrop.hidden, false);
+  await fire(ui.backdrop, "click");
+  assert.equal(ui.sidebar.classList.contains("is-open"), false);
+  assert.equal(document.activeElement, burger);
+  await fire(burger, "click");
   ui.sidebar.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [{ clientX: 240, clientY: 100 }] }));
   ui.sidebar.dispatchEvent(new TouchEvent("touchend", { bubbles: true, changedTouches: [{ clientX: 110, clientY: 110 }] }));
   flushSync();
