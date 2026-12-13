@@ -67,7 +67,7 @@
     </div>
     <picture class="auth-friends">
       <source media="(width < 900px)" srcset={mobileFriends} />
-      <img src={friends} alt="Смешарики" width="1344" height="756" fetchpriority="high" />
+      <img src={friends} alt="Смешарики" width="1380" height="864" fetchpriority="high" />
     </picture>
   </section>
 

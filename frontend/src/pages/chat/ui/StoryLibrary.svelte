@@ -4,6 +4,7 @@
   import { BookMotif, bookHash } from "../../../shared/ui/book";
   import { formatStoryDate } from "../../../shared/lib/format-date";
   import yozhik from "../../../static/characters/yozhik-book.webp";
+  import "./reading-room.css";
   import type { ChatState } from "../model/state";
 
   let { open, state: library, deletingId, openVersionId, onstory, ondelete, ongeneration, onreload }: {
@@ -133,7 +134,7 @@
   {/if}
   {#if library.status === "loaded" || library.stories.length}
     <figure class="sai-scene sai-library-scene" aria-hidden="true">
-      <img src={yozhik} alt="" width="576" height="576" loading="lazy" decoding="async" />
+      <img src={yozhik} alt="" width="1100" height="550" loading="lazy" decoding="async" />
     </figure>
   {/if}
 </section>

@@ -1,0 +1,75 @@
+.sai-main.is-library:has(#saiLibrary) {
+  container: reading-room / inline-size;
+  background:
+    url("./room-stars.svg") center top,
+    radial-gradient(ellipse at 62% 75%, #82406066, transparent 72%),
+    linear-gradient(#281a32, #402038 65%, #23182d);
+}
+
+#saiLibrary {
+  --floor: clamp(52px, 10dvh, 94px);
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(ellipse at 50% 0, #bd6b5429, transparent 75%),
+    linear-gradient(#734258 0 2px, #412033 4px, #271522 12px, #533043 14px, #2c1827);
+  background-size: 100% var(--floor);
+  background-position: bottom;
+  background-repeat: no-repeat;
+  background-attachment: local;
+}
+
+#saiLibrary > * { flex-shrink: 0; }
+#saiLibrary .sai-library-card:not(.is-confirming) { background: #201e35; }
+#saiLibrary .sai-library-card:has(.sai-library-story:is(:hover, :focus-visible)) { background: #312c49; }
+#saiLibrary .sai-library-status { color: #e1d5e6; }
+
+#saiLibrary .sai-library-scene {
+  isolation: isolate;
+  width: min(90%, 46dvh, 414px);
+  padding-top: 26px;
+}
+#saiLibrary .sai-library-scene::before {
+  inset: 0;
+  background: radial-gradient(ellipse 30% 43% at 69% 49%, #ff9e505c, transparent);
+}
+#saiLibrary .sai-library-scene img {
+  max-height: none;
+  filter: drop-shadow(0 7px 6px #170f2166);
+}
+
+/* The empty scene precedes its invitation. For saved books it follows the grid. */
+#saiLibrary:has(.is-empty) {
+  background: linear-gradient(transparent 49%, #1c1326b3);
+}
+#saiLibrary:has(.is-empty) .sai-library-scene {
+  width: min(100%, 70dvh, 580px);
+  padding: 0;
+}
+@container reading-room (width >= 1080px) {
+  .sai-chat-head::after {
+    content: "";
+    position: absolute;
+    right: 1%;
+    top: 32px;
+    width: min(50cqw - 400px, 190px);
+    aspect-ratio: 1;
+    background: url("../../../static/characters/moon-window.webp") center / contain no-repeat;
+    pointer-events: none;
+    filter: drop-shadow(0 7px 8px #140c21aa);
+  }
+}
+@container reading-room (width < 1080px) {
+  @media (height >= 700px) {
+    #saiLibrary:has(.is-empty) .sai-library-scene::after {
+      content: "";
+      display: block;
+      position: absolute;
+      right: 0;
+      bottom: 100%;
+      width: min(32%, 16dvh);
+      aspect-ratio: 1;
+      background: url("../../../static/characters/moon-window.webp") center / contain no-repeat;
+    }
+    #saiLibrary:has(.is-empty) { padding-top: 16dvh; }
+  }
+}

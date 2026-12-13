@@ -67,7 +67,7 @@
       <div class="sai-krosh">
         <picture class="sai-krosh-pic">
           <source media="(width < 900px)" srcset={mobileFriends} />
-          <img src={friends} alt="Крош и Ёжик читают сказку" width="880" height="660" fetchpriority="high" />
+          <img src={friends} alt="Крош и Ёжик читают сказку" width="1020" height="680" fetchpriority="high" />
         </picture>
         <div class="sai-krosh-say">
           <h2>Ёлки‑иголки, <span>привет!</span></h2>

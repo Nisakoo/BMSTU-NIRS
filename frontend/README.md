@@ -494,3 +494,13 @@ access JWT и refresh-токен передаются `HttpOnly` cookie.
 [`spec.md`](../specs/changes/frontend-nginx-config/spec.md) и
 [`plan.md`](../specs/changes/frontend-nginx-config/plan.md), проверка — в
 [`verification.md`](../specs/changes/frontend-nginx-config/verification.md).
+
+### Иллюстрации библиотеки
+
+В «Моих сказках» комната Ёжика оформлена в `src/pages/chat/ui/reading-room.css`.
+Когда библиотека пуста, сцена идёт перед приглашением создать сказку.
+Если есть книги, сцена следует за сеткой в том же прокручиваемом контейнере.
+Проверяйте пустой список, одну, три и четырнадцать сказок на ширинах 320, 390,
+768 и 1440 px. Последнюю карточку должно быть можно открыть и удалить без
+перекрытия иллюстрацией. Оригиналы реакций сохранены в `src/static/faces/*.png`,
+интерфейс использует их копии WebP.
