@@ -1,5 +1,5 @@
 <script lang="ts">
-  import krosh from "../../../static/faces/5-krosh.png";
+  import krosh from "../../../static/faces/5-krosh.webp";
   import type { ReportNewsItem } from "../../../entities/dialog";
   let { news, dismiss, open }: { news: ReportNewsItem[]; dismiss: () => void; open: (id: string) => void } = $props();
   let item = $derived(news[0]);

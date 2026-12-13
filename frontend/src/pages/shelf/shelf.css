@@ -1,12 +1,40 @@
-.sai-shelf{
-  padding-top:clamp(22px,4vw,42px);
-  padding-bottom:clamp(16px,3vw,32px);
+.sai-main.sai-shelf-room {
+  background:
+    radial-gradient(ellipse 75% 76% at 50% 10%, #ffba7220, transparent 80%),
+    url("./wallpaper.svg") center top,
+    linear-gradient(180deg, #242441, #16192f 76%, #111326);
+}
+
+.sai-shelf {
+  --room-floor: clamp(44px, 10dvh, 108px);
+  padding-top: clamp(22px, 4vw, 42px);
+  padding-bottom: max(24px, 3.6dvh, env(safe-area-inset-bottom));
+  /* The skirting board follows the last row when a tall collection scrolls. */
+  background:
+    radial-gradient(ellipse 55% 100% at 50% 78%, #f0a25e18, transparent),
+    linear-gradient(#654950 0 2px, #423144 3px, #302335 12px, #130f22 15px, #211c2e 28px, #1a182b);
+  background-size: 100% var(--room-floor);
+  background-position: bottom;
+  background-attachment: local;
+  background-repeat: no-repeat;
+}
+
+.sai-shelf-scene {
+  isolation: isolate;
+}
+.sai-shelf-scene:not(:has(.sai-shelf-plank))::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 10% 1%;
+  height: 12%;
+  background: radial-gradient(ellipse, #090718ba, transparent 70%);
 }
 
 .sai-shelf-case{
   display:flex;
   flex-direction:column;
-  gap:clamp(30px,4.5vw,48px);
+  gap:clamp(44px,5vw,58px);
 }
 
 .sai-shelf-row{
@@ -119,24 +147,58 @@
 
 .sai-book-unpin:disabled{opacity:.45;cursor:not-allowed}
 
-.sai-shelf-plank{
-  position:relative;
-  height:18px;
-  border-radius:4px 4px 8px 8px;
+.sai-shelf-plank {
+  position: relative;
+  height: 18px;
+  border-radius: 5px 5px 7px 7px;
   background:
-    repeating-linear-gradient(
-      92deg,
-      rgba(255,220,175,.04) 0px,
-      rgba(255,220,175,.04) 24px,
-      rgba(20,10,4,.07) 24px,
-      rgba(20,10,4,.07) 52px
-    ),
-    linear-gradient(180deg,#7b543b 0%,#5b3b28 45%,#3f271a 100%);
+    linear-gradient(90deg, #32152133, transparent 25% 72%, #32152138),
+    linear-gradient(#d79762, #b9794e 3px, #824b37 4px, #75402e 11px, #4a2930 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255,224,185,.3),
-    inset 0 -2px 0 rgba(20,10,4,.45),
-    0 14px 26px rgba(2,8,18,.72),
-    0 4px 8px rgba(2,8,18,.55);
+    inset 0 1px #ffda9a99,
+    inset 0 -2px #2e182294,
+    0 5px 6px #07071766,
+    0 16px 26px #08071980;
+}
+.sai-shelf-plank::before,
+.sai-shelf-plank::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 2px);
+  width: 20px;
+  height: 24px;
+  border-radius: 0 0 8px 8px;
+  background:
+    radial-gradient(circle at 50% 65%, #33202b 2px, #b57d5352 2.5px, transparent 3.5px),
+    linear-gradient(#2c1824, #714134 52%, #5e362f);
+  box-shadow: inset 0 -2px #28172566, 1px 4px 6px #09051966;
+}
+.sai-shelf-plank::before { left: 8%; }
+.sai-shelf-plank::after { right: 8%; }
+
+.sai-shelf:has(.sai-shelf-empty) {
+  padding-block: 0 max(var(--room-floor), env(safe-area-inset-bottom));
+}
+.sai-shelf-scene .sai-shelf-plank {
+  width: 88%;
+  height: 13px;
+  margin: max(-20px, -2.4dvh) auto 14px;
+}
+.sai-shelf-scene .sai-shelf-plank::before,
+.sai-shelf-scene .sai-shelf-plank::after {
+  width: 15px;
+  height: 17px;
+}
+@media (height < 510px) and (min-width: 510px) {
+  .sai-shelf:has(.sai-shelf-empty) {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    align-items: center;
+    gap: 12px;
+  }
+  .sai-shelf:has(.sai-shelf-empty) .sai-shelf-scene,
+  .sai-shelf .sai-shelf-empty { margin: auto; }
+  .sai-shelf .sai-shelf-empty { padding-block: 8px; gap: 8px; }
 }
 
 @media (hover:hover) and (pointer:fine){

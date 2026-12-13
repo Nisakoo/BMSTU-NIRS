@@ -1,2 +1,1 @@
-export { default as WorkspaceRail } from "./WorkspaceRail.svelte";
-export { default as MobileDrawerNav } from "./MobileDrawerNav.svelte";
+export { default as WorkspaceSidebar } from "./WorkspaceSidebar.svelte";

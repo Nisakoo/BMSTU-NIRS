@@ -39,7 +39,7 @@
   <span class="sai-library-cover" data-tone={tone}><BookMotif {tone} /></span>
   <span class="sai-story-pill-label">
     <strong title={story.title}>{story.title}</strong>
-    {#if details}<span>{details}</span>{/if}
+    <span>{details}</span>
   </span>
   <span class="sai-story-action">Читать <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
 </button>

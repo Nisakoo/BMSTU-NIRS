@@ -3,9 +3,12 @@ export function syncViewportHeight(): () => void {
   if (!viewport) return () => {};
   const root = document.documentElement;
   const apply = () => {
-    if (viewport.height > 0) {
-      root.style.setProperty("--app-height", `${Math.round(viewport.height)}px`);
-    }
+    // Pinching changes the visible crop, not the space available for layout.
+    if ((viewport.scale ?? 1) !== 1 || !(viewport.height > 0)) return;
+    const height = Math.round(viewport.height);
+    // Use 100dvh normally. A soft keyboard can shrink just the visual viewport.
+    if (height < window.innerHeight) root.style.setProperty("--app-height", `${height}px`);
+    else root.style.removeProperty("--app-height");
   };
   apply();
   viewport.addEventListener("resize", apply);

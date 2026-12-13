@@ -37,9 +37,9 @@ const messages: Record<string, string> = {
 function validate(mode: Mode, { login, password }: Credentials, confirm: string): Errors {
   const errors: Errors = {};
   if (!/^[A-Za-z0-9_.-]{3,32}$/.test(login)) {
-    errors.login = 'От 3 до 32 символов: латинские буквы, цифры, «_», «.» или «-»';
+    errors.login = 'От 3 до 32 знаков, латинские буквы, цифры, _ . -';
   }
-  if (password.length < 8 || password.length > 128) errors.password = 'Пароль должен быть от 8 до 128 символов';
+  if (password.length < 8 || password.length > 128) errors.password = 'Пароль от 8 до 128 символов';
   if (mode === 'register' && confirm !== password) errors.confirm = 'Пароли не совпадают';
   return errors;
 }

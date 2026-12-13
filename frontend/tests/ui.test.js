@@ -362,12 +362,10 @@ async function setup(submitResponse, {
     adminLink: get("#saiAdminLink"),
     historyRows: () => all("#saiHistory li"),
     feedbackBars: () => all(".sai-feedback"),
-    length: get("#saiLength"),
+    lengthChoices: all('#saiLengthPanel [role="option"]'),
     lengthButton: get("#saiLengthButton"),
     lengthPanel: get("#saiLengthPanel"),
     lengthValue: get("#saiLengthValue"),
-    lengthCurrent: get("#saiLengthCurrent"),
-    lengthDots: get("#saiLengthDots"),
     document: globalThis.document,
     bubbles,
     requests,
@@ -432,6 +430,40 @@ test("a finished story opens its exact version and keeps generated markup inert"
   await fire(reader.querySelector(".sai-story-close"), "click");
   assert.equal(document.querySelector(".sai-story-reader"), null);
   assert.equal(document.activeElement, pill);
+});
+
+test("the modal reader scales text within limits and remembers the size until reset", async () => {
+  const ref = { story_id: "book", version_id: "edition", number: 1, title: "Друзья" };
+  const ui = await setup(deferred(), {
+    readVersion: () => ({
+      status: 200, json: async () => ({ ...ref, text: "История", format: "plain_text" }),
+    }),
+  });
+  const modal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+  ui.source.emit("message_end", { message_id: 42, message: "Сказка", artifact: ref });
+  await settle();
+  const pill = ui.messages.querySelector(".sai-story-pill");
+  await fire(pill, "click");
+  const reader = () => document.querySelector("#saiStoryReader");
+  const decrease = () => reader().querySelector('[aria-label="Уменьшить шрифт"]');
+  const increase = () => reader().querySelector('[aria-label="Увеличить шрифт"]');
+  const size = () => reader().querySelector(".sai-story-size");
+  assert.equal(modal.mock.calls.length, 1);
+  assert.equal(document.activeElement, reader().querySelector(".sai-story-scroll"));
+  assert.equal(size().textContent, "20");
+  for (let i = 0; i < 6; i++) await fire(increase(), "click");
+  assert.equal(size().textContent, "30");
+  assert.equal(increase().disabled, true);
+  await fire(reader(), "cancel");
+  assert.equal(document.activeElement, pill);
+  await fire(pill, "click");
+  assert.equal(size().textContent, "30");
+  for (let i = 0; i < 8; i++) await fire(decrease(), "click");
+  assert.equal(size().textContent, "16");
+  assert.equal(decrease().disabled, true);
+  await fire(size(), "click");
+  assert.equal(size().textContent, "20");
+  assert.equal(reader().querySelector(".sai-story-paper").style.getPropertyValue("--story-size"), "1.25rem");
 });
 
 test("story cards restored from history can retry a failed load and keep plain text verbatim", async () => {
@@ -595,7 +627,7 @@ test("desktop reader keeps keyboard focus and ignores repeated clicks while pinn
   await settle();
   assert.equal(pin.getAttribute("aria-pressed"), "true");
   assert.equal(document.activeElement, pin);
-  await fire(pin, "keydown", { key: "Escape" });
+  await fire(document.querySelector(".sai-story-reader"), "cancel");
   assert.equal(document.querySelector(".sai-story-reader"), null);
   assert.equal(document.activeElement, story);
   await fire(document.querySelector("#saiHome"), "click");
@@ -734,7 +766,7 @@ test("preset, autosize, and Enter submission remain available", async () => {
   Object.defineProperty(measure, "scrollHeight", { get: () => measure.value ? 54 : 30 });
   await fire(ui.chips[0], "click");
   assert.match(ui.prompt.value, /Кроша и Ёжика/);
-  assert.equal(ui.prompt.style.height, "30px");
+  assert.equal(ui.prompt.style.height, "54px");
   fire(ui.prompt, "keydown", { key: "Enter", shiftKey: true });
   assert.equal(ui.requests.length, 1);
   fire(ui.prompt, "keydown", { key: "Enter", shiftKey: false });
@@ -1374,8 +1406,8 @@ test("the chosen story length is sent with every next request", async () => {
   ui.source.emit("message_end");
   await settle();
 
-  ui.length.value = "1";
-  fire(ui.length, "input");
+  await fire(ui.lengthButton, "click");
+  await fire(ui.lengthChoices[1], "click");
   input(ui.prompt, "Вторая");
   await fire(ui.form, "submit");
   ui.source.emit("message_end");
@@ -1392,14 +1424,15 @@ test("the chosen story length is sent with every next request", async () => {
     { request: "Вторая", reading_minutes: 5 },
     { request: "Третья", reading_minutes: 5 },
   ]);
-  assert.equal(ui.length.value, "1");
+  assert.equal(ui.lengthValue.textContent, "5 мин");
+  assert.equal(ui.lengthChoices[1].getAttribute("aria-selected"), "true");
 });
 
 test("length selection unlocks when ready and prepares the next request during generation", async () => {
   const response = deferred();
   const ui = await setup(response, { autoReady: false });
   assert.equal(ui.lengthButton.disabled, true);
-  assert.equal(ui.length.disabled, true);
+  assert.ok(ui.lengthChoices.every(option => option.disabled));
   ui.source.emit("ready");
   assert.equal(ui.lengthButton.disabled, false);
 
@@ -1417,16 +1450,20 @@ test("length selection unlocks when ready and prepares the next request during g
   assert.equal(ui.lengthButton.disabled, false);
 });
 
-test("every slider step sends its minutes and any length sends none", async () => {
+test("each time button sets the next request and any length omits the field", async () => {
   const responses = Array.from({ length: 4 }, () => ({ status: 202 }));
   const ui = await setup({ get promise() { return Promise.resolve(responses.shift()); } });
   const bodies = () => ui.requests
     .filter(([path]) => path.endsWith("/messages"))
     .map(([, init]) => JSON.parse(init.body));
 
-  for (const value of ["0", "1", "2", "3"]) {
-    ui.length.value = value;
-    fire(ui.length, "input");
+  assert.deepEqual(ui.lengthChoices.map(option => option.textContent), ["2 мин", "5 мин", "10 мин", "Любая"]);
+  for (const [value, option] of ui.lengthChoices.entries()) {
+    await fire(ui.lengthButton, "click");
+    await fire(option, "click");
+    assert.equal(ui.lengthPanel.hidden, true);
+    assert.equal(ui.lengthValue.textContent, option.textContent);
+    assert.equal(document.activeElement, ui.lengthButton);
     input(ui.prompt, `Шаг ${value}`);
     await fire(ui.form, "submit");
     ui.source.emit("message_end");
@@ -2445,6 +2482,34 @@ test("switching stories stops the current player", async () => {
   assert.ok(HTMLMediaElement.prototype.load.mock.contexts.includes(audio));
 });
 
+test("pickers support arrow keys, Escape, outside focus and preserve the draft", async () => {
+  const ui = await setup(deferred());
+  input(ui.prompt, "Вечер у реки");
+  await fire(ui.lengthButton, "click");
+  assert.equal(document.activeElement, ui.lengthChoices.at(-1));
+  await fire(document.activeElement, "keydown", { key: "ArrowLeft" });
+  assert.equal(ui.lengthValue.textContent, "10 мин");
+  await fire(document.activeElement, "keydown", { key: "Home" });
+  assert.equal(ui.lengthValue.textContent, "2 мин");
+  await fire(document.activeElement, "keydown", { key: "Escape" });
+  assert.equal(document.activeElement, ui.lengthButton);
+  assert.equal(ui.lengthPanel.hidden, true);
+  await fire(ui.voiceButton, "click");
+  await fire(document.activeElement, "keydown", { key: "ArrowRight" });
+  assert.equal(document.activeElement.dataset.voice, "xenia");
+  await fire(document.activeElement, "click");
+  assert.equal(document.activeElement, ui.voiceButton);
+  assert.equal(ui.voiceValue.textContent, "Ксения");
+  await fire(ui.voiceButton, "click");
+  await fire(ui.lengthButton, "click");
+  assert.equal(ui.voiceMenu.hidden, true);
+  assert.equal(ui.lengthPanel.hidden, false);
+  flushSync(() => ui.prompt.focus());
+  assert.equal(ui.lengthPanel.hidden, true);
+  assert.equal(ui.prompt.value, "Вечер у реки");
+  assert.equal(ui.requests.filter(([path]) => path.endsWith("/messages")).length, 0);
+});
+
 test("the voice picker stores the selected voice", async () => {
   const ui = await setup(deferred());
   assert.equal(ui.voiceMenu.hidden, true);
@@ -2579,8 +2644,8 @@ test.each(["click", "Enter"])("%s starts a fresh focused draft immediately and b
   const response = deferred();
   const ui = await setup(response);
   assert.equal(ui.prompt.placeholder, "Идея для сказки");
-  assert.equal(ui.length.value, "3");
-  assert.equal(ui.length.getAttribute("aria-valuetext"), "Любая");
+  assert.equal(ui.lengthValue.textContent, "Любая");
+  assert.equal(ui.lengthChoices.at(-1).getAttribute("aria-selected"), "true");
 
   input(ui.prompt, "Первая история");
   const target = method === "click" ? ui.send : ui.prompt;
@@ -2960,7 +3025,7 @@ test("an unchanged previous answer keeps F5 waiting; a lost terminal error event
   assert.deepEqual(ui.bubbles().map(b => b.textContent), savedPair.map(m => m.content));
 });
 
-test("the composer switches rows only when text needs more than the compact column", async () => {
+test("the composer resizes the draft on wraps, explicit breaks and viewport changes", async () => {
   const ui = await setup(deferred());
   const measure = ui.form.querySelector(".sai-composer-measure");
   let available = 128;

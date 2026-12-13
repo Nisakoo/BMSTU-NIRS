@@ -18,6 +18,14 @@
   --play-green: #86e2bf;
   --play-violet: #b6adff;
   --play-selection: #a597ff22;
+  /* Keep the cottage and its lit windows together as the hills resize. */
+  --window-glow: #ff991f 9%, #ffaf1588 44%, #fa97391a 79%, transparent;
+  --play-krosh-house:
+    radial-gradient(ellipse 12% 10% at 18% 47%, var(--window-glow)),
+    radial-gradient(ellipse 12% 10% at 16% 30%, var(--window-glow)),
+    radial-gradient(ellipse 9% 7% at 18% 47%, #ffb232 64%, transparent),
+    radial-gradient(ellipse 9% 7% at 16% 30%, #ffb232 64%, transparent),
+    url("../../static/valley/krosh-house.webp") center / contain no-repeat;
   --play-font: "Nunito Variable", system-ui, sans-serif;
   --play-body: var(--play-font);
   --play-radius: 20px;

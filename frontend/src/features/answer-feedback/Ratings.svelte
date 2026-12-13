@@ -1,11 +1,11 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { createRating } from "./model";
-  import ezhik from "../../static/faces/1-ezhik.png";
-  import nyusha from "../../static/faces/2-nyusha.png";
-  import losyash from "../../static/faces/3-losyash.png";
-  import kopatych from "../../static/faces/4-kopatych.png";
-  import krosh from "../../static/faces/5-krosh.png";
+  import ezhik from "../../static/faces/1-ezhik.webp";
+  import nyusha from "../../static/faces/2-nyusha.webp";
+  import losyash from "../../static/faces/3-losyash.webp";
+  import kopatych from "../../static/faces/4-kopatych.webp";
+  import krosh from "../../static/faces/5-krosh.webp";
 
   const faces = [
     [ezhik, "Совсем не понравилось", "Ёжик грустит"],

@@ -5,12 +5,12 @@
   import { syncViewportHeight } from "../../shared/lib/viewport";
   import { Transcript } from "../../widgets/chat-transcript";
   import { StoryReader, estimateReadingMinutes } from "../../widgets/story-reader";
+  import { WorkspaceSidebar } from "../../widgets/workspace-rail";
   import type { StoryRef } from "../../entities/dialog";
   import type { createChat } from "./model/chat";
   import { busy } from "./model/state";
   import Composer from "./ui/Composer.svelte";
   import News from "./ui/News.svelte";
-  import Sidebar from "./ui/Sidebar.svelte";
   import StoryLibrary from "./ui/StoryLibrary.svelte";
 
   import "./chat.css";
@@ -19,15 +19,14 @@
   let store = $derived(chat.store);
   let locked = $derived(busy($store));
   let title = $derived($store.dialogs.find(d => d.dialogId === $store.dialogId)?.title || $store.title);
-  let welcome = $derived($store.greeting || (!$store.user && $store.notice?.kind === "error"));
+  let welcome = $derived($store.greeting || (!$store.transcriptLoaded && !$store.processing && !$store.messages.length));
   let recent = $derived($store.dialogs[0]);
   let dialogId = $derived($store.dialogId);
   let actions = $derived(chat.actions(dialogId ?? ""));
-  let sidebar = $state(false);
+  let drawerOpen = $state(false);
   let narrow = $state(false);
   let workspace: HTMLElement;
-  let menuButton: HTMLButtonElement | undefined;
-  let drawerCloseButton = $state<HTMLButtonElement>();
+  let menuButton = $state<HTMLButtonElement>();
   let settings = $state(false);
   let settingsButton: HTMLButtonElement;
   let reportId = $state<number | null>(null);
@@ -75,6 +74,8 @@
     reading = null;
     await tick();
     if (storyTrigger?.isConnected) storyTrigger.focus();
+    else focusWorkspace();
+    storyTrigger = undefined;
   }
   async function removeStory(storyId: string) {
     const deleted = await chat.deleteStory(storyId);
@@ -118,56 +119,33 @@
     syncViewUrl(true);
     void chat.listStories();
   }
-  function showHome() {
-    showGeneration();
-    sidebar = true;
-  }
-  async function openMenu() {
-    sidebar = true;
-    await tick();
-    drawerCloseButton?.focus();
-  }
-  async function closeHistory() {
-    if (!sidebar) return;
-    sidebar = false;
-    await tick();
-    if (narrow) menuButton?.focus();
-  }
   onMount(() => {
     const stopViewport = syncViewportHeight();
-    const media = window.matchMedia?.("(width < 821px)");
-    const sync = () => {
-      narrow = media?.matches ?? false;
-      sidebar = !narrow;
-    };
-    sync();
-    media?.addEventListener("change", sync);
     void chat.start({ openStories: library });
     return () => {
       stopViewport();
-      media?.removeEventListener("change", sync);
       chat.destroy();
     };
   });
 </script>
 <svelte:window onbeforeunload={chat.destroy} />
-<div class="sai" class:with-story={openStory !== null} aria-label="Сервис генерации историй со Смешариками">
+<div class="sai" aria-label="Сервис генерации историй со Смешариками">
   {#if !narrow && !settings}
     <button type="button" class="sai-skip" onclick={focusWorkspace}>
       {library ? "К моим сказкам" : "К полю ввода"}
     </button>
   {/if}
-  <Sidebar chat={$store} {locked} open={sidebar} {narrow} {settings} {openSettings} bind:drawerCloseButton {library}
-    {showHome} toggleHistory={() => sidebar = !sidebar} onChat={showGeneration} onStories={openStoriesView}
-    {create} select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} close={closeHistory} />
-  <button class="sai-backdrop" id="saiBackdrop" type="button" aria-label="Закрыть меню" tabindex="-1" hidden={!narrow || !sidebar} onclick={closeHistory}></button>
+  <WorkspaceSidebar state={$store} active={library ? "stories" : "chat"} {locked}
+    {settings} {openSettings} {menuButton} bind:narrow bind:drawerOpen
+    onChat={showGeneration} onStories={openStoriesView}
+    {create} select={open} remove={chat.remove} reload={chat.list} logout={chat.logout} />
   <PasswordSettings variant="chat" open={settings} onclose={closeSettings} changePassword={chat.changePassword} isUnloading={chat.isUnloading} />
   <main bind:this={workspace} tabindex="-1" class="sai-main" class:is-library={library} class:is-welcome={!library && welcome}
-    aria-label={library ? "Мои сказки" : "Чат с ИИ"} inert={settings || (narrow && sidebar)}>
+    aria-label={library ? "Мои сказки" : "Чат с ИИ"} inert={settings || drawerOpen}>
     <header class="sai-chat-head">
       <button class="sai-menu-button" id="saiMenuButton" type="button" aria-label="Открыть меню"
-        aria-haspopup="dialog" aria-controls="saiSidebar" aria-expanded={sidebar}
-        bind:this={menuButton} onclick={openMenu}>
+        aria-haspopup="dialog" aria-controls="saiSidebar" aria-expanded={drawerOpen}
+        bind:this={menuButton} onclick={() => drawerOpen = true}>
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
         </svg>

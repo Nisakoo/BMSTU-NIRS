@@ -1,12 +1,12 @@
 import type { User } from "../../../entities/session";
 import type { AgentApi, StoryRef, StorySummary } from "../../../entities/dialog";
+import { initialHistory, reduceHistory, type DialogHistoryAction, type DialogHistoryState } from "../../../features/dialog-history";
 import type { ChatMessage } from "../../../widgets/chat-transcript";
 
-type Dialogs = Awaited<ReturnType<AgentApi["listDialogs"]>>;
 type News = Awaited<ReturnType<AgentApi["getReportNews"]>>;
 type NoticeKind = "info" | "error";
 
-export interface ChatState {
+export interface ChatState extends DialogHistoryState {
   voice: string;
   user: User | null;
   loggingOut: boolean;
@@ -21,11 +21,7 @@ export interface ChatState {
   hydrating: boolean;
   transcriptLoaded: boolean;
   scrollSignal: number;
-  notice: { text: string; kind: NoticeKind } | null;
-  dialogs: Dialogs;
-  history: "loading" | "loaded" | "failed";
   library: { status: "loading" | "loaded" | "failed"; stories: StorySummary[] };
-  deletingId: string | null;
   deletingStoryId: string | null;
   news: News;
 }
@@ -33,8 +29,8 @@ export interface ChatState {
 export const initialState: ChatState = {
   voice: "aidar", user: null, loggingOut: false, dialogId: null, title: "Новая история",
   messages: [], greeting: false, ready: false, submitting: false, processing: false,
-  hydrating: false, transcriptLoaded: false, scrollSignal: 0, switching: false, notice: null,
-  dialogs: [], history: "loading", library: { status: "loading", stories: [] }, deletingId: null, deletingStoryId: null, news: [],
+  hydrating: false, transcriptLoaded: false, scrollSignal: 0, switching: false,
+  ...initialHistory, library: { status: "loading", stories: [] }, deletingStoryId: null, news: [],
 };
 
 export function busy(state: ChatState) {
@@ -42,19 +38,16 @@ export function busy(state: ChatState) {
 }
 
 type Action =
+  | DialogHistoryAction
   | { type: "session"; user: NonNullable<ChatState["user"]> }
   | { type: "voice"; voice: string }
   | { type: "logout"; pending: boolean }
   | { type: "notice"; text: string; kind: NoticeKind }
-  | { type: "list"; dialogs: Dialogs }
-  | { type: "history"; value: ChatState["history"] }
   | { type: "library"; status: ChatState["library"]["status"]; stories?: StorySummary[] }
   | { type: "story-deleting"; id: string | null }
   | { type: "story-deleted"; id: string }
   | { type: "story-pin-updated"; storyId: string; pinned: StoryRef | null; pinnedAt: string | null }
   | { type: "news"; news: News }
-  | { type: "deleting"; id: string | null }
-  | { type: "removed"; id: string }
   | { type: "switch"; pending: boolean }
   | { type: "story"; id: string | null; title: string | null; messages: ChatMessage[] }
   | { type: "hydrate"; pending: boolean }
@@ -80,8 +73,6 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
     case "logout": return { ...s, loggingOut: a.pending };
     case "notice": return { ...s, notice: { text: a.text, kind: a.kind } };
     case "closed": return { ...s, ready: false, processing: false, submitting: false, notice: null };
-    case "list": return { ...s, dialogs: a.dialogs, history: "loaded" };
-    case "history": return { ...s, history: a.value };
     case "library": return { ...s, library: { status: a.status, stories: a.stories ?? s.library.stories } };
     case "story-deleting": return { ...s, deletingStoryId: a.id };
     case "story-deleted": return {
@@ -98,8 +89,6 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
       },
     };
     case "news": return { ...s, news: a.news };
-    case "deleting": return { ...s, deletingId: a.id };
-    case "removed": return { ...s, deletingId: null, dialogs: s.dialogs.filter(d => d.dialogId !== a.id) };
     case "switch": return { ...s, switching: a.pending };
     case "hydrate": return { ...s, hydrating: a.pending };
     case "remote-run": return { ...s, processing: a.active };
@@ -138,5 +127,6 @@ export function reduceChat(s: ChatState, a: Action): ChatState {
     case "answer-error": return { ...s, processing: false, greeting: false,
       messages: answer(s.messages, m => ({ ...m, error: true, content: (m.content ? m.content + "\n" : "") + "Ошибка ответа" })),
       notice: { text: a.text, kind: "error" } };
+    default: return reduceHistory(s, a);
   }
 }

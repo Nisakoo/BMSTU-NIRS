@@ -1,5 +1,6 @@
 import type { AgentApi, StoryRef, StoryVersion } from "../../../entities/dialog";
-import { type AuthApi, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
+import { type AuthApi, CHAT_PATH, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
+import { clearTurn, createDialogHistory, rememberDialog, selectedDialog } from "../../../features/dialog-history";
 import { createStore } from "../../../shared/lib/store";
 import {
   clearUserCache,
@@ -18,6 +19,7 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
   const storyRequests = new Map<string, Promise<StoryVersion>>();
   let disposed = false;
   let loadRequest = 0;
+  const history = createDialogHistory({ api, dispatch, getState, withSession, isDisposed: () => disposed });
 
   function destroy() {
     disposed = true;
@@ -26,6 +28,11 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
   function login() {
     if (disposed) return;
     clearUserCache();
+    const user = getState().user;
+    if (user) {
+      rememberDialog(user.id, null);
+      clearTurn(user.id);
+    }
     destroy();
     navigate(LOGIN_PATH);
   }
@@ -71,19 +78,48 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
   }
 
   async function start() {
+    if (disposed) return;
+    if (getState().status === "failed") {
+      dispatch({ type: "loading" });
+      dispatch({ type: "history", value: "loading" });
+    }
     const session = await checkSession(auth);
     if (disposed) return;
     if (session.status === SESSION.ANONYMOUS) return login();
     if (session.status === SESSION.UNAVAILABLE) {
       dispatch({ type: "failed" });
+      dispatch({ type: "history", value: "failed" });
       notify("Не удалось подключиться. Попробуйте ещё раз", "error");
       return;
     }
     ensureCacheOwner(session.user.id);
-    dispatch({ type: "session", user: session.user });
+    dispatch({ type: "session", user: session.user, dialogId: selectedDialog(session.user.id) });
+    history.hydrate(session.user.id);
+    void history.list();
     const cached = readCachedShelf(session.user.id);
     if (cached) dispatch({ type: "loaded", stories: cached });
     await load();
+  }
+
+  function openDialog(id: string | null) {
+    const { user, deletingId, loggingOut } = getState();
+    if (disposed || !user || deletingId !== null || loggingOut) return;
+    // Let the chat entry restore the chosen conversation or start a new one.
+    rememberDialog(user.id, id);
+    if (selectedDialog(user.id) !== id) {
+      notify("Не удалось открыть историю. Выберите её на главной", "error");
+      return;
+    }
+    navigate(CHAT_PATH);
+  }
+
+  async function removeDialog(id: string) {
+    if (getState().loggingOut) return;
+    const { user, dialogId } = getState();
+    if (await history.remove(id) && !disposed && user && dialogId === id) {
+      rememberDialog(user.id, null);
+      clearTurn(user.id);
+    }
   }
 
   function readStory(story: StoryRef) {
@@ -144,7 +180,6 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
     dispatch({ type: "logout", pending: true });
     try {
       await auth.logout();
-      clearUserCache();
       login();
     } catch {
       dispatch({ type: "logout", pending: false });
@@ -156,7 +191,10 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
     store,
     start,
     destroy,
-    load,
+    load: () => getState().user ? load() : start(),
+    openDialog,
+    removeDialog,
+    listDialogs: () => getState().user ? history.list() : start(),
     readStory,
     listVersions,
     pin,

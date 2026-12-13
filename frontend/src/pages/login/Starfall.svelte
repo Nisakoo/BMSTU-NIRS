@@ -38,8 +38,8 @@
 <style>
   .star-trigger {
     position: absolute;
-    top: max(9%, env(safe-area-inset-top));
-    right: 14%;
+    top: max(7%, env(safe-area-inset-top));
+    right: 1%;
     width: clamp(54px, 6vw, 100px);
     aspect-ratio: 1;
     padding: 0;
@@ -55,7 +55,7 @@
   @media (width < 900px), (height < 540px) {
     .star-trigger {
       top: max(8px, env(safe-area-inset-top));
-      right: max(18px, env(safe-area-inset-right));
+      right: max(4px, env(safe-area-inset-right));
       width: 48px;
     }
   }

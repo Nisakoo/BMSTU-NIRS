@@ -1,26 +1,29 @@
 import type { StorySummary } from "../../../entities/dialog";
 import type { User } from "../../../entities/session";
+import { initialHistory, reduceHistory, type DialogHistoryAction, type DialogHistoryState } from "../../../features/dialog-history";
 
-export interface ShelfState {
+export interface ShelfState extends DialogHistoryState {
+  dialogId: string | null;
   user: User | null;
   loggingOut: boolean;
   status: "loading" | "loaded" | "failed";
   stories: StorySummary[];
   unpinningId: string | null;
-  notice: { text: string; kind: "info" | "error" } | null;
 }
 
 export const initialShelfState: ShelfState = {
+  ...initialHistory,
+  dialogId: null,
   user: null,
   loggingOut: false,
   status: "loading",
   stories: [],
   unpinningId: null,
-  notice: null,
 };
 
 type Action =
-  | { type: "session"; user: User }
+  | DialogHistoryAction
+  | { type: "session"; user: User; dialogId: string | null }
   | { type: "logout"; pending: boolean }
   | { type: "notice"; text: string; kind: "info" | "error" }
   | { type: "loading" }
@@ -31,7 +34,7 @@ type Action =
 
 export function reduceShelf(s: ShelfState, a: Action): ShelfState {
   switch (a.type) {
-    case "session": return { ...s, user: a.user };
+    case "session": return { ...s, user: a.user, dialogId: a.dialogId };
     case "logout": return { ...s, loggingOut: a.pending };
     case "notice": return { ...s, notice: { text: a.text, kind: a.kind } };
     case "loading": return { ...s, status: "loading", notice: null };
@@ -43,5 +46,7 @@ export function reduceShelf(s: ShelfState, a: Action): ShelfState {
       unpinningId: null,
       stories: s.stories.filter(item => item.latest.storyId !== a.id),
     };
+    case "removed": return reduceHistory(s.dialogId === a.id ? { ...s, dialogId: null } : s, a);
+    default: return reduceHistory(s, a);
   }
 }

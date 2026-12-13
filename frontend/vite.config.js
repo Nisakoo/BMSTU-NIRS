@@ -13,6 +13,21 @@ const proxy = {
   },
 };
 
+// The first view uses both alphabets. Start the two downloads with the HTML
+// so the browser needn't lay out the controls again when Svelte mounts.
+const preloadFonts = {
+  name: "smeshariki-preload-fonts",
+  apply: "build",
+  transformIndexHtml(_html, { bundle }) {
+    return Object.values(bundle)
+      .filter(file => file.type === "asset" && file.names.some(name => /^nunito-(cyrillic|latin)-wght-normal\.woff2$/.test(name)))
+      .map(file => ({
+        tag: "link",
+        attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: true, href: "/" + file.fileName },
+      }));
+  },
+};
+
 const serviceWorker = {
   name: "smeshariki-service-worker",
   apply: "build",
@@ -39,7 +54,7 @@ const serviceWorker = {
 };
 
 export default defineConfig({
-  plugins: [svelte(), serviceWorker],
+  plugins: [svelte(), preloadFonts, serviceWorker],
   root: fileURLToPath(new URL("./src/html/", import.meta.url)),
   resolve: {
     alias: { "/src": fileURLToPath(new URL("./src", import.meta.url)) },

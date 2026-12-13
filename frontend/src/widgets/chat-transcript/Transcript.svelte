@@ -1,5 +1,6 @@
 <script lang="ts">
-  import krosh from "../../static/characters/krosh.webp";
+  import friends from "../../static/characters/reading-together.webp";
+  import mobileFriends from "../../static/characters/reading-together-mobile.webp";
   import lovelas from "../../static/characters/black-lovelas.webp";
   import { CopyMessage } from "../../features/copy-message";
   import type { StoryRef } from "../../entities/dialog";
@@ -64,12 +65,13 @@
   <div class="sai-messages" id="saiMessages" bind:this={log} onscroll={syncScrollDown} role="log" aria-label="Сообщения истории" aria-live="polite" aria-busy={processing || submitting}>
     {#if greeting && !waiting}
       <div class="sai-krosh">
-        <div class="sai-krosh-pic">
-          <img src={krosh} alt="Крош" width="420" height="420" decoding="async" />
-        </div>
+        <picture class="sai-krosh-pic">
+          <source media="(width < 900px)" srcset={mobileFriends} />
+          <img src={friends} alt="Крош и Ёжик читают сказку" width="880" height="660" fetchpriority="high" />
+        </picture>
         <div class="sai-krosh-say">
           <h2>Ёлки‑иголки, <span>привет!</span></h2>
-          <p>Напиши идею или выбери тему. Вместе сочиним сказку!</p>
+          <p>Про что сегодня сочиним сказку?</p>
         </div>
       </div>
     {/if}

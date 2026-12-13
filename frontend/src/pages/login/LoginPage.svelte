@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { createLogin } from './model';
-  import friends from '../../static/characters/smeshariki.webp';
+  import friends from '../../static/characters/valley-friends.webp';
+  import mobileFriends from '../../static/characters/valley-friends-mobile.webp';
   import { BrandMark } from '../../shared/ui/brand';
   import Starfall from './Starfall.svelte';
   import './login.css';
@@ -64,7 +65,10 @@
       <h1 id="valleyTitle">Сказки из <span>Ромашковой долины</span></h1>
       <p>Сочиняй, читай и слушай сказки<br /> с любимыми героями</p>
     </div>
-    <img class="auth-friends" src={friends} alt="Смешарики" width="1200" height="508" fetchpriority="high" />
+    <picture class="auth-friends">
+      <source media="(width < 900px)" srcset={mobileFriends} />
+      <img src={friends} alt="Смешарики" width="1344" height="756" fetchpriority="high" />
+    </picture>
   </section>
 
   <div class="auth-layout">
@@ -90,7 +94,7 @@
             <label for="authPassword">Пароль</label>
             <div class="auth-control">
               {@render lock()}
-              <input id="authPassword" bind:this={passwordInput} disabled={$model.busy} aria-invalid={$model.errors.password ? true : undefined} name="password" type={passwordVisible ? "text" : "password"} autocomplete={registering ? "new-password" : "current-password"} maxlength="128" aria-describedby="authPasswordError" placeholder={registering ? "Не меньше 8 символов" : "Введи пароль"} required />
+              <input id="authPassword" bind:this={passwordInput} disabled={$model.busy} aria-invalid={$model.errors.password ? true : undefined} name="password" type={passwordVisible ? "text" : "password"} autocomplete={registering ? "new-password" : "current-password"} maxlength="128" aria-describedby="authPasswordError" placeholder={registering ? "От 8 символов" : "Введи пароль"} required />
               <button type="button" class="auth-reveal" disabled={$model.busy} aria-controls="authPassword"
                 aria-label={passwordVisible ? "Скрыть пароль" : "Показать пароль"}
                 onclick={() => passwordVisible = !passwordVisible}>
@@ -107,7 +111,7 @@
             <label for="authConfirm">Повтори пароль</label>
             <div class="auth-control">
               {@render lock()}
-              <input id="authConfirm" bind:this={confirmInput} disabled={$model.busy} aria-invalid={$model.errors.confirm ? true : undefined} name="confirm" type="password" autocomplete="new-password" maxlength="128" aria-describedby="authConfirmError" placeholder="Ещё раз" />
+              <input id="authConfirm" bind:this={confirmInput} required={registering} disabled={!registering || $model.busy} aria-invalid={$model.errors.confirm ? true : undefined} name="confirm" type="password" autocomplete="new-password" maxlength="128" aria-describedby="authConfirmError" placeholder="Ещё раз" />
             </div>
             <p class="auth-field-error" id="authConfirmError">{$model.errors.confirm ?? ""}</p>
           </div>

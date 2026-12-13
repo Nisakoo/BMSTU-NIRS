@@ -48,12 +48,12 @@ button, textarea { font: inherit; }
   font-size: 1.2rem;
   padding-inline-start: 8px;
 }
-.sai-workspace-nav, .sai-drawer-nav {
+.sai-workspace-nav {
   display: grid;
   gap: 4px;
   margin-top: 28px;
 }
-.sai-rail-button, .sai-drawer-link {
+.sai-rail-button {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -67,7 +67,7 @@ button, textarea { font: inherit; }
   font-weight: 720;
   text-decoration: none;
 }
-.sai-workspace-nav svg, .sai-drawer-nav svg {
+.sai-workspace-nav svg {
   flex: none;
   width: 21px;
   height: 21px;
@@ -77,11 +77,11 @@ button, textarea { font: inherit; }
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-:is(.sai-rail-button, .sai-drawer-link)[aria-current="page"] {
+.sai-rail-button[aria-current="page"] {
   background: var(--play-selection);
   color: #d1c9ff;
 }
-.sai-rail-button:disabled, .sai-drawer-link:disabled { opacity: .55; cursor: not-allowed; }
+.sai-rail-button:disabled { opacity: .55; cursor: not-allowed; }
 
 .sai-menu-button, .sai-head-new, .sai-history-dismiss {
   flex: none;
@@ -109,7 +109,7 @@ button, textarea { font: inherit; }
   background: #040613b8;
   scale: none;
 }
-.sai-drawer-panel, .sai-history-panel {
+.sai-history-panel {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -122,8 +122,6 @@ button, textarea { font: inherit; }
   gap: 10px;
 }
 .sai-drawer-head { justify-content: space-between; }
-.sai-drawer-nav { margin-top: 12px; }
-.sai-drawer-spacer { flex: 1; }
 .sai-drawer-identity { padding: 6px 8px 10px; }
 .sai-account, .sai-drawer-account {
   position: relative;
@@ -441,28 +439,38 @@ button, textarea { font: inherit; }
 .sai-scene {
   margin: auto auto 0;
   padding-top: clamp(16px, 3vw, 32px);
-  width: min(440px, 100%);
+  width: min(320px, 76%);
   pointer-events: none;
   user-select: none;
+  position: relative;
+}
+.sai-scene::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4% 0 0;
+  background: radial-gradient(ellipse, #ffc5712b, transparent 72%);
 }
 .sai-scene img {
   display: block;
   width: 100%;
   height: auto;
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 52%, #000 53%, transparent);
+  max-height: min(215px, 26dvh);
+  object-fit: contain;
 }
 .sai-library:has(.is-empty) .sai-scene {
   order: -1;
-  width: min(520px, 100%);
+  width: min(370px, 94%);
   padding: 0;
 }
+.sai-library:has(.is-empty) .sai-scene img { max-height: min(264px, 31dvh); }
 .sai-library-status.is-empty { margin-bottom: auto; }
 .sai a:focus-visible,
 .sai button:focus-visible{outline:3px solid var(--sai-blue);outline-offset:2px}
 
 @media (width < 821px) {
   .sai { grid-template-columns: minmax(0, 1fr); }
-  .sai-rail { display: none; }
+  .sai-workspace-nav { margin-top: 12px; }
   .sai-sidebar {
     position: fixed;
     inset: 0 auto 0 0;
@@ -486,17 +494,16 @@ button, textarea { font: inherit; }
 }
 @media (height < 680px) {
   .sai-sidebar { overflow: auto; overscroll-behavior: contain; }
-  .sai-history-panel, .sai-drawer-panel { min-height: min-content; }
+  .sai-history-panel { min-height: min-content; }
   .sai-workspace-nav { margin-top: 12px; }
 }
 @media (min-width: 821px) {
   :root { --chat-inset: max(24px, (100% - 760px) / 2); }
-  .sai-menu-button, .sai-head-new, .sai-backdrop, .sai-drawer-panel,
-  .sai-drawer-head, .sai-drawer-nav, .sai-drawer-account { display: none; }
+  .sai-menu-button, .sai-head-new, .sai-backdrop { display: none; }
 }
 @media (hover: hover) and (pointer: fine) {
   :is(.sai-account-trigger, .sai-account-action, .sai-menu-button, .sai-head-new, .sai-history-dismiss):hover:not(:disabled),
-  :is(.sai-rail-button, .sai-drawer-link):hover:not([aria-current], :disabled) {
+  .sai-rail-button:hover:not([aria-current], :disabled) {
     background: var(--play-surface);
     color: white;
   }

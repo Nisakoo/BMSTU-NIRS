@@ -135,6 +135,8 @@ test("tabs switch between login and registration", async () => {
   assert.equal(elements.authTabRegister.getAttribute("aria-selected"), "true");
   assert.equal(elements.authTabLogin.getAttribute("aria-selected"), "false");
   assert.equal(elements.authConfirmField.hidden, false);
+  assert.equal(elements.authConfirm.disabled, false);
+  assert.equal(elements.authConfirm.required, true);
   assert.equal(elements.authSubmit.textContent, "Зарегистрироваться");
   assert.equal(elements.authPassword.getAttribute("autocomplete"), "new-password");
 
@@ -142,6 +144,8 @@ test("tabs switch between login and registration", async () => {
   assert.equal(elements.authConfirmField.hidden, true);
   assert.equal(elements.authSubmit.textContent, "Войти");
   assert.equal(elements.authPassword.getAttribute("autocomplete"), "current-password");
+  assert.equal(elements.authConfirm.disabled, true);
+  assert.equal(elements.authConfirm.required, false);
 });
 
 test("password visibility resets on tab change and submit without altering the entered password", async () => {

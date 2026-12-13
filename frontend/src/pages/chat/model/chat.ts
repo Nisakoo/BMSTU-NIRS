@@ -1,24 +1,25 @@
 import { readStoryRef, type AgentApi, type DialogEventType, type StoryRef, type StoryVersion } from "../../../entities/dialog";
 import { type AuthApi, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
+import {
+  createDialogHistory, selectedDialog, rememberDialog, pendingTurn, clearTurn, writeTurn,
+  PENDING_WINDOW_MS, type PendingTurn,
+} from "../../../features/dialog-history";
 import { createStore } from "../../../shared/lib/store";
 import {
   clearUserCache,
   ensureCacheOwner,
-  readCachedDialogs,
   readCachedStories,
   readCachedStoryVersion,
   readCachedTranscript,
   removeCachedStoryVersions,
   removeCachedTranscript,
   updateCachedStoryPin,
-  writeCachedDialogs,
   writeCachedStories,
   writeCachedStoryVersion,
   writeCachedTranscript,
 } from "../../../shared/lib/user-cache";
 import type { MessageActions } from "../../../widgets/chat-transcript";
 import { readVoice, saveVoice } from "./options";
-import { selectedDialog, rememberDialog, pendingTurn, clearTurn, writeTurn, PENDING_WINDOW_MS, type PendingTurn } from "./selection";
 import { busy, initialState, reduceChat } from "./state";
 
 const RUN_CHECK_MS = 3000;
@@ -28,9 +29,9 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   const { dispatch, getState } = store;
   const storyRequests = new Map<string, Promise<StoryVersion>>();
   let disposed = false;
+  const history = createDialogHistory({ api, dispatch, getState, withSession, isDisposed: () => disposed });
   let connection: ReturnType<AgentApi["connectEvents"]> | null = null;
   let generation = 0;
-  let historyRequest = 0;
   let libraryRequest = 0;
   let reopened = false;
   let checking: ReturnType<AgentApi["connectEvents"]> | null = null;
@@ -145,22 +146,9 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     }
   }
 
-  async function list() {
+  function list() {
     if (libraryRequest) void listStories();
-    const request = ++historyRequest;
-    if (getState().history === "failed") dispatch({ type: "history", value: "loading" });
-    try {
-      const dialogs = await withSession(() => api.listDialogs());
-      if (!disposed && request === historyRequest) {
-        const user = getState().user;
-        if (user) writeCachedDialogs(user.id, dialogs);
-        dispatch({ type: "list", dialogs });
-      }
-    } catch {
-      if (!disposed && request === historyRequest && !getState().dialogs.length) {
-        dispatch({ type: "history", value: "failed" });
-      }
-    }
+    return history.list();
   }
 
   async function listStories() {
@@ -571,23 +559,9 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
   }
 
   async function remove(id: string) {
-    if (disposed || busy(getState())) return;
-    dispatch({ type: "deleting", id });
-    try {
-      await withSession(() => api.deleteDialog(id));
-    } catch (error) {
-      if (disposed) return;
-      if (errorCode(error) !== "not_found") {
-        dispatch({ type: "deleting", id: null });
-        return notify("Не удалось удалить историю", "error");
-      }
-    }
-    if (disposed) return;
-    ++historyRequest;
-    const user = getState().user;
-    if (user) removeCachedTranscript(user.id, id);
-    dispatch({ type: "removed", id });
-    if (user) writeCachedDialogs(user.id, getState().dialogs);
+    if (busy(getState())) return;
+    const removed = await history.remove(id);
+    if (!removed || disposed) return;
     if (getState().dialogId === id) {
       remember(null);
       await create();
@@ -655,8 +629,7 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     }
     ensureCacheOwner(session.user.id);
     dispatch({ type: "session", user: session.user });
-    const cachedDialogs = readCachedDialogs(session.user.id);
-    if (cachedDialogs) dispatch({ type: "list", dialogs: cachedDialogs });
+    history.hydrate(session.user.id);
     void list();
     if (openStories) void listStories();
     const saved = selectedDialog(session.user.id);

@@ -2,7 +2,7 @@ export const VOICES = [
   ["aidar", "Айдар"],
   ["xenia", "Ксения"],
 ] as const;
-// Slider steps of the story length: minutes sent to the agent and the label.
+// Approximate reading time sent with a story request.
 export const LENGTH_STEPS = [
   [2, "2 мин"],
   [5, "5 мин"],

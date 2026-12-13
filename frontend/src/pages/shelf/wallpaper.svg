@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="168" viewBox="0 0 168 168" fill="#d7c8f2">
+  <path d="M12 0h60v168H12zm84 0h60v168H96z" opacity=".019"/>
+  <path d="M8 0v168M76 0v168M92 0v168M160 0v168" stroke="#d7c8f2" opacity=".03"/>
+  <defs>
+    <g id="daisy" opacity=".052">
+      <g id="petals">
+        <ellipse cy="-7" rx="2.4" ry="4"/>
+        <ellipse cy="7" rx="2.4" ry="4"/>
+      </g>
+      <use href="#petals" transform="rotate(45)"/>
+      <use href="#petals" transform="rotate(90)"/>
+      <use href="#petals" transform="rotate(135)"/>
+      <circle r="2.5"/>
+    </g>
+  </defs>
+  <use href="#daisy" transform="translate(42 42) rotate(15)"/>
+  <use href="#daisy" transform="translate(126 126) rotate(-12)"/>
+</svg>

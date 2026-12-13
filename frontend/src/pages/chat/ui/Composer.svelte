@@ -25,7 +25,7 @@
   let measure: HTMLTextAreaElement;
   let prompt: HTMLTextAreaElement;
   let form: HTMLFormElement;
-  let slider: HTMLInputElement;
+  let controls: HTMLDivElement;
   let lengthButton: HTMLButtonElement;
   let lengthPanel: HTMLDivElement;
   let voiceButton: HTMLButtonElement;
@@ -39,24 +39,17 @@
     revision++;
     draft = value;
     preset = topic;
+    menu = null;
   }
-  async function fit(value: string) {
+  function fit(value: string) {
     measure.value = value;
-    expanded = value.includes("\n") || measure.scrollHeight > measure.clientHeight;
-    await tick();
-    if (!prompt) return;
-    if (!expanded) {
-      prompt.style.removeProperty("height");
-      return;
-    }
-    const scrollTop = prompt.scrollTop;
-    prompt.style.height = "auto";
-    prompt.style.height = prompt.scrollHeight + "px";
-    prompt.scrollTop = scrollTop;
+    const height = measure.scrollHeight;
+    expanded = value.includes("\n") || height > measure.clientHeight;
+    prompt.style.height = expanded ? height + "px" : "";
   }
-  $effect(() => { void fit(draft); });
+  $effect(() => { fit(draft); });
   onMount(() => {
-    const refit = () => { void fit(draft); };
+    const refit = () => fit(draft);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(refit);
     if (observer) observer.observe(measure);
     else window.addEventListener("resize", refit);
@@ -81,40 +74,80 @@
     const accepted = await submit(sentDraft, length[0]);
     if (!accepted && revision === clearedRevision) edit(sentDraft, sentPreset);
   }
+  function keepKeyboard(event: PointerEvent) {
+    // A tap on the settings must not dismiss the virtual keyboard and move its target.
+    if (event.pointerType === "touch" && document.activeElement === prompt) event.preventDefault();
+  }
+
   async function toggle(value: "length" | "voice") {
     menu = menu === value ? null : value;
-    if (menu === null) return;
+    if (!menu) return;
     await tick();
-    if (value === "length") slider.focus();
-    else voiceMenu.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+    if (menu !== value) return;
+    const panel = value === "voice" ? voiceMenu : lengthPanel;
+    const selected = panel.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    if (selected) showOption(panel, selected);
   }
+
+  function showOption(panel: HTMLDivElement, option: HTMLButtonElement) {
+    if (!(isTouchInput() && document.activeElement === prompt)) option.focus({ preventScroll: true });
+    // Only scroll the menu when a short viewport limits its height.
+    if (option.offsetTop < panel.scrollTop) panel.scrollTop = option.offsetTop;
+    const bottom = option.offsetTop + option.offsetHeight;
+    if (bottom > panel.scrollTop + panel.clientHeight) panel.scrollTop = bottom - panel.clientHeight;
+  }
+
+  function closeMenu() {
+    const trigger = menu === "length" ? lengthButton : voiceButton;
+    menu = null;
+    if (document.activeElement !== prompt) trigger.focus({ preventScroll: true });
+  }
+
   function keys(e: KeyboardEvent) {
-    if (e.key === "Escape" && menu && !e.defaultPrevented) {
+    if (!menu || e.defaultPrevented) return;
+    if (e.key === "Escape") {
       e.preventDefault();
-      (menu === "length" ? lengthButton : voiceButton).focus();
-      menu = null;
+      closeMenu();
       return;
     }
-    if (menu !== "voice" || !voiceMenu.contains(e.target as Node)) return;
-    const options = Array.from(voiceMenu.querySelectorAll("button"));
-    const index = options.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      e.preventDefault();
-      options[(index + (e.key === "ArrowUp" ? -1 : 1) + options.length) % options.length].focus();
+    const panel = menu === "voice" ? voiceMenu : lengthPanel;
+    if (!panel.contains(e.target as Node)) return;
+    const options = Array.from(panel.querySelectorAll("button"));
+    const current = options.indexOf(document.activeElement as HTMLButtonElement);
+    let next: number;
+    switch (e.key) {
+      case "ArrowUp": case "ArrowLeft": next = (current + options.length - 1) % options.length; break;
+      case "ArrowDown": case "ArrowRight": next = (current + 1) % options.length; break;
+      case "Home": next = 0; break;
+      case "End": next = options.length - 1; break;
+      default: return;
     }
+    e.preventDefault();
+    showOption(panel, options[next]);
+    if (menu === "length") step = next;
   }
-  function outside(e: MouseEvent) {
+
+  function outside(e: Event) {
+    if (!menu) return;
     const node = e.target as Node;
-    if (menu === "length" && !lengthPanel.contains(node) && !lengthButton.contains(node)) menu = null;
-    if (menu === "voice" && !voiceMenu.contains(node) && !voiceButton.contains(node)) menu = null;
+    const otherTrigger = menu === "voice" ? lengthButton : voiceButton;
+    if (!controls.contains(node) || (e.type === "focusin" && node === otherTrigger)) menu = null;
   }
 </script>
-<svelte:document onclick={outside} onkeydown={keys} />
+
+<svelte:document onclick={outside} onfocusin={outside} onkeydown={keys} />
+
+{#snippet chevron()}
+  <svg class="sai-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="m5 8 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+{/snippet}
+
 <div class="sai-compose-wrap">
   <div class="sai-chips" role="group" aria-label="Темы историй" hidden={!welcome}>
     {#each topics as name (name)}
       <button class="sai-chip" class:is-selected={preset === name} type="button" aria-pressed={preset === name} {disabled}
-        onclick={() => { edit(presets[name], name); prompt.focus(); }}>
+        onclick={() => { edit(presets[name], name); prompt.focus({ preventScroll: true }); }}>
         <svg class="sai-chip-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke={topicIcons[name].color}
           stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d={topicIcons[name].path} /></svg>
         <span>{name}</span>
@@ -129,39 +162,43 @@
         e.preventDefault();
         if (!waiting && !disabled) form.requestSubmit();
       }}></textarea>
-    <div class="sai-voice-control">
-      <button class="sai-voice-picker" id="saiVoiceButton" type="button" aria-haspopup="listbox" aria-expanded={menu === "voice"} aria-controls="saiVoiceMenu"
-        aria-label={`Выбрать голос рассказчика, сейчас ${label}`} {disabled} bind:this={voiceButton} onclick={() => toggle("voice")}>
-        <svg class="sai-voice-symbol" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <span class="sai-option-label">Голос</span>
-        <span id="saiVoiceValue">{label}</span>
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-      <div class="sai-voice-menu" id="saiVoiceMenu" role="listbox" aria-label="Голос рассказчика" hidden={menu !== "voice"} bind:this={voiceMenu}>
-        {#each VOICES as [id, name] (id)}
-          <button type="button" class="sai-voice-option" role="option" data-voice={id} aria-selected={voice === id}
-            onclick={() => { chooseVoice(id); menu = null; voiceButton.focus(); }}>
-            {name}
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 8 3 3 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        {/each}
+    <div class="sai-controls" role="group" aria-label="Параметры сказки" bind:this={controls} onpointerdown={keepKeyboard}>
+      <div class="sai-picker-anchor">
+        <button class="sai-picker sai-voice-picker" id="saiVoiceButton" type="button" aria-haspopup="listbox"
+          aria-expanded={menu === "voice"} aria-controls="saiVoiceMenu" aria-label={`Выбрать голос рассказчика, сейчас ${label}`}
+          {disabled} bind:this={voiceButton} onclick={() => toggle("voice")}>
+          <svg class="sai-picker-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8M21 10v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <span class="sai-picker-value"><span class="sai-option-label">Голос</span><span id="saiVoiceValue">{label}</span></span>
+          {@render chevron()}
+        </button>
+        <div class="sai-choice-panel" id="saiVoiceMenu" role="listbox" aria-label="Голос рассказчика"
+          hidden={menu !== "voice"} bind:this={voiceMenu}>
+          {#each VOICES as [id, name] (id)}
+            <button type="button" role="option" data-voice={id} aria-selected={voice === id} {disabled}
+              tabindex={voice === id ? 0 : -1} onclick={() => { chooseVoice(id); closeMenu(); }}>{name}</button>
+          {/each}
+        </div>
       </div>
-    </div>
-    <button class="sai-length-button" id="saiLengthButton" type="button" aria-haspopup="dialog" aria-expanded={menu === "length"} aria-controls="saiLengthPanel"
-      aria-label={`Длина истории: ${length[1]}`} {disabled} bind:this={lengthButton} onclick={() => toggle("length")}>
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span class="sai-option-label">Длина</span>
-      <span id="saiLengthValue">{length[1]}</span>
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <div class="sai-length-panel" id="saiLengthPanel" role="dialog" aria-label="Длина истории" hidden={menu !== "length"} bind:this={lengthPanel}>
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span class="sai-length-title">Длина истории <span id="saiLengthCurrent">({length[1].toLowerCase()})</span></span>
-      <div class="sai-length-dots" id="saiLengthDots" data-step={step} style:--progress={`${100 * step / (LENGTH_STEPS.length - 1)}%`}>
-        {#each LENGTH_STEPS as [, name], i (name)}
-          <span aria-hidden="true" class:chosen={i === step}>{name}</span>
-        {/each}
-        <input type="range" id="saiLength" min="0" max="3" step="1" bind:value={step} bind:this={slider} aria-label="Длина истории" aria-valuetext={length[1]} {disabled}/>
+      <div class="sai-picker-anchor">
+        <button class="sai-picker sai-length-button" id="saiLengthButton" type="button" aria-haspopup="listbox"
+          aria-expanded={menu === "length"} aria-controls="saiLengthPanel" aria-label={`Длина истории: ${length[1]}`}
+          {disabled} bind:this={lengthButton} onclick={() => toggle("length")}>
+          <svg class="sai-picker-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="sai-picker-value"><span class="sai-option-label">Длина</span><span id="saiLengthValue">{length[1]}</span></span>
+          {@render chevron()}
+        </button>
+        <div class="sai-choice-panel" id="saiLengthPanel" role="listbox" aria-label="Время чтения"
+          hidden={menu !== "length"} bind:this={lengthPanel}>
+          {#each LENGTH_STEPS as [, name], i (name)}
+            <button type="button" role="option" aria-selected={step === i} tabindex={step === i ? 0 : -1}
+              {disabled} onclick={() => { step = i; closeMenu(); }}>{name}</button>
+          {/each}
+        </div>
       </div>
     </div>
     <button class="sai-send" type="submit" aria-label="Отправить" disabled={disabled || waiting}>
