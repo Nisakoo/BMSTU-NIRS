@@ -242,7 +242,7 @@ button, textarea { font: inherit; }
 .sai-password-save{
   height:44px;
   border:0;border-radius:14px;
-  background:var(--play-yellow);color:var(--play-on-yellow);
+  background:var(--play-accent);color:var(--play-on-accent);
   font:800 15px var(--play-body);
   cursor:pointer;
 }
@@ -372,7 +372,7 @@ button, textarea { font: inherit; }
 }
 .sai-story-pinned-mark{
   display:inline-flex;align-items:center;
-  color:var(--play-yellow);
+  color:var(--play-accent);
 }
 .sai-story-pinned-mark svg{width:13px;height:13px}
 .sai-story-card-action{
@@ -390,7 +390,7 @@ button, textarea { font: inherit; }
 @media (hover: hover) and (pointer: fine) {
   .sai-story-card-action:hover:not(:disabled) { background: #ff94bb1a; color: var(--sai-pink); }
   .sai-library-card:has(.sai-library-story:hover) { background: var(--play-raised); }
-  .sai-library-action:hover { background: var(--play-yellow-hover); }
+  .sai-library-action:hover { background: var(--play-accent-hover); }
 }
 .sai-story-card-action:disabled{opacity:.5;cursor:not-allowed}
 .sai-story-confirm-text{margin:0;color:#ffd6df;font:700 13.5px/1.35 var(--play-body)}
@@ -431,8 +431,8 @@ button, textarea { font: inherit; }
   margin-top: 10px;
   border: 0;
   border-radius: 15px;
-  background: var(--play-yellow);
-  color: var(--play-on-yellow);
+  background: var(--play-accent);
+  color: var(--play-on-accent);
   text-decoration: none;
   font: 820 1rem var(--play-body);
 }
@@ -507,9 +507,58 @@ button, textarea { font: inherit; }
     background: var(--play-surface);
     color: white;
   }
-  .sai-settings-close:hover:not(:disabled) { background: var(--play-raised); }
-  .sai-password-save:hover:not(:disabled) { background: var(--play-yellow-hover); }
   .sai-story-delete { opacity: 0; }
   .sai-library-card:hover .sai-story-delete,
   .sai-library-card:focus-within .sai-story-delete { opacity: 1; }
 }
+.sai-user-avatar:has(img) { background: transparent; border-radius: 0; }
+.sai-user-avatar img { object-fit: contain; }
+
+/* The same light account menu sits in the rail and mobile drawer. */
+#saiAccount {
+  color-scheme: light;
+  background: #fff;
+  color: #20384a;
+  border: 1px solid #dbe9ef;
+  border-radius: 19px;
+  padding: 12px;
+  --play-muted: #657583;
+  --play-divider: #e5edf0;
+}
+#saiAccount.sai-account-panel { width: max(100%, 272px); }
+#saiAccount :is(.sai-account-identity, .sai-drawer-identity) {
+  border-bottom: 1px solid #e5edf0;
+  padding: 4px 6px 12px;
+}
+#saiAccount .sai-user-avatar { width: 42px; height: 42px; }
+#saiAccount .sai-user-avatar:not(:has(img)) { background: #e1f4f9; color: #22546e; }
+#saiAccount .sai-account-action:hover { color: #174967; background: #edf7fb; }
+#saiAccount .sai-logout { color: #99354e; }
+#saiAccount .sai-logout:hover { color: #84243e; background: #ffedf2; }
+#saiAccount :focus-visible { outline: 2px solid #00678b; outline-offset: -2px; }
+.sai-picker-trigger { color: #20556c; font-weight: 850; gap: 7px; }
+.sai-picker-trigger span { width: 14px; }
+.sai-picker-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.sai-picker-grid button {
+  display: grid; place-items: center; background: transparent; min-height: 52px;
+  padding: 4px; border: 0; border-radius: 11px;
+}
+.sai-picker-grid button:hover { background: #f1f8fb; }
+.sai-picker-grid [aria-pressed=true] { background: #dbf2fb; outline: 2px solid #4089a4; outline-offset: -2px; }
+.sai-portrait { display: block; width: 100%; height: 100%; position: relative; overflow: hidden; }
+.sai-portrait img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.sai-picker-grid .sai-portrait { width: 44px; height: 44px; }
+.sai-reset-avatar {
+  width: 100%; margin: 6px 0; min-height: 44px; border: 0; border-radius: 9px;
+  color: #20546a; background: #e3f5fa; font-size: .88rem; font-weight: 850;
+}
+.sai-reset-avatar:hover { background: #cdeef8; }
+.sai-drawer-account #saiAccount { overflow: auto; max-height: min(54dvh, 460px); }
+
+.sai-settings-close:hover:not(:disabled) { background: var(--play-raised); }
+.sai-password-save:hover:not(:disabled) { background: var(--play-accent-hover); }
+#saiAccount, #saiAccount :is(button, a, strong, span) { font-family: var(--play-body); }
+#saiAccount :is(.sai-account-action, .sai-reset-avatar, .sai-account-name strong) {
+  font-size: .9375rem; line-height: 1.4; font-weight: 750;
+}
+#saiAccount .sai-account-name > span { font-size: .84rem; font-weight: 600; }

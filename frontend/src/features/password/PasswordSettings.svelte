@@ -55,11 +55,11 @@
   onclick={event => { if (event.target === event.currentTarget) close(); }}>
   <div class="{css}-settings-card" role="dialog" bind:this={dialog} aria-modal="true" aria-labelledby="{prefix}SettingsTitle">
     <div class="{css}-settings-head">
-      <h2 class="{css}-settings-title" id="{prefix}SettingsTitle">Настройки</h2>
+      <h2 class="{css}-settings-title" id="{prefix}SettingsTitle">{variant === 'chat' ? 'Сменить пароль' : 'Настройки'}</h2>
       <button class="{css}-settings-close" id="{prefix}SettingsClose" type="button" aria-label="Закрыть" title="Закрыть" disabled={locked} onclick={close}>×</button>
     </div>
     <form class="{css}-password" id="{prefix}PasswordForm" bind:this={form} method="post" novalidate onsubmit={submit}>
-      <h3 class="{css}-password-title">Сменить пароль</h3>
+      {#if variant === 'admin'}<h3 class="{css}-password-title">Сменить пароль</h3>{/if}
       <label class="{css}-password-field">Текущий пароль
         <input id="{prefix}CurrentPassword" bind:this={current} type="password" autocomplete="current-password" disabled={locked} required />
       </label>

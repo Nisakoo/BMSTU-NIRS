@@ -7,13 +7,13 @@
     submit: (text: string, minutes: number | null) => Promise<boolean>; settings: boolean; welcome: boolean;
   } = $props();
   const topics = Object.keys(presets) as Array<keyof typeof presets>;
-  const topicIcons: Record<keyof typeof presets, { color: string; path: string }> = {
-    "Про дружбу": { color: "#88dbbf", path: "M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 1 0 0 7ZM16 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5v1" },
-    "Приключение": { color: "#ffb081", path: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16.5 7.5l-3 6-6 3 3-6Z" },
-    "Перед сном": { color: "#ffda76", path: "M20 14a8.6 8.6 0 0 1-10-11A9.2 9.2 0 1 0 20 14ZM18 3v5m-2.5-2.5h5" },
-    "В космосе": { color: "#8ed9ff", path: "M8 13C10 7 15 3 21 3c0 6-4 11-10 13Zm0 0-5-1 3-4 5.5-1m-.5 9 1 5 4-3 1-5.5M7 17l-4 4m13-11a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z" },
-    "Про чувства": { color: "#ff98b4", path: "M12 21C10 19 2 14 2 8.7 2 3.3 8.5 1.5 12 6c3.5-4.5 10-2.7 10 2.7C22 14 14 19 12 21Z" },
-    "Поучительная": { color: "#c0aaff", path: "M9 17c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8ZM10 21h4m-2-4v-6m-2-2 2 2 2-2" },
+  const topicColors: Record<keyof typeof presets, { label: string; border: string }> = {
+    "Про дружбу": { label: "#ffe27a", border: "#5b5326" },
+    "Приключение": { label: "#8ff0b0", border: "#24563c" },
+    "Перед сном": { label: "#ff9fcc", border: "#5a2a46" },
+    "В космосе": { label: "#b9a8ff", border: "#3b3474" },
+    "Про чувства": { label: "#ffb3d6", border: "#5a2a46" },
+    "Поучительная": { label: "#81e6d9", border: "#1f5552" },
   };
   let draft = $state("");
   let preset = $state("");
@@ -146,10 +146,9 @@
 <div class="sai-compose-wrap">
   <div class="sai-chips" role="group" aria-label="Темы историй" hidden={!welcome}>
     {#each topics as name (name)}
-      <button class="sai-chip" class:is-selected={preset === name} type="button" aria-pressed={preset === name} {disabled}
+      <button class="sai-chip" style:--topic={topicColors[name].label} style:--topic-border={topicColors[name].border}
+        class:is-selected={preset === name} type="button" aria-pressed={preset === name} {disabled}
         onclick={() => { edit(presets[name], name); prompt.focus({ preventScroll: true }); }}>
-        <svg class="sai-chip-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke={topicIcons[name].color}
-          stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d={topicIcons[name].path} /></svg>
         <span>{name}</span>
       </button>
     {/each}

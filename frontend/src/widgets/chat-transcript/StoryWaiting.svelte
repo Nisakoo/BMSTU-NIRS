@@ -64,7 +64,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--play-yellow);
+    background: var(--play-accent);
     animation: pulse 1.25s ease-in-out infinite;
   }
   .sai-wait-dots i:nth-child(2) { animation-delay: .16s; }

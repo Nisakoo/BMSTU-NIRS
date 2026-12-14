@@ -12,9 +12,9 @@
   --play-muted: #acb3cc;
   --play-blue: #8ed9ff;
   --play-pink: #ff94bb;
-  --play-yellow: #ffda76;
-  --play-yellow-hover: #ffe59e;
-  --play-on-yellow: #292030;
+  --play-accent: #ff70b6;
+  --play-accent-hover: #ff98cb;
+  --play-on-accent: #321027;
   --play-green: #86e2bf;
   --play-violet: #b6adff;
   --play-selection: #a597ff22;
@@ -30,7 +30,7 @@
   --play-body: var(--play-font);
   --play-radius: 20px;
   --play-modal-shadow: 0 16px 48px #05061180;
-  --brand-accent: var(--play-yellow);
+  --brand-accent: var(--play-accent);
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
 }

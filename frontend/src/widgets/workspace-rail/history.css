@@ -7,8 +7,8 @@
   padding: 0 16px;
   border: 0;
   border-radius: 12px;
-  background: var(--play-yellow);
-  color: var(--play-on-yellow);
+  background: var(--play-accent);
+  color: var(--play-on-accent);
   font-weight: 800;
 }
 .sai-skip:not(:focus) { transform: translateY(calc(-100% - 20px)); }

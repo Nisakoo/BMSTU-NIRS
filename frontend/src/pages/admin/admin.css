@@ -12,7 +12,7 @@
   --adm-violet: var(--play-violet);
   --adm-pink: var(--play-pink);
   --adm-green: var(--play-green);
-  --adm-yellow: var(--play-yellow);
+  --adm-yellow: #ffda76;
   --adm-danger: #ff9eae;
   --adm-radius: var(--play-radius);
 }
@@ -315,7 +315,7 @@ body {
   border: 0;
   border-radius: 14px;
   background: var(--adm-yellow);
-  color: var(--play-on-yellow);
+  color: #292030;
   font: inherit;
   font-size: 15px;
   font-weight: 800;
@@ -393,8 +393,8 @@ body {
 }
 
 .adm-periods button[aria-pressed="true"] {
-  color: var(--play-on-yellow);
-  background: var(--play-yellow);
+  color: #292030;
+  background: var(--adm-yellow);
 }
 
 .adm-periods button:disabled {

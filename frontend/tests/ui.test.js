@@ -2156,6 +2156,23 @@ test("a regular user and a guest never see the admin link", async () => {
   assert.equal(guest.adminLink.hidden, true);
 });
 
+test("account picker remembers a local avatar per user and can restore initials", async () => {
+  const ui = await setup(deferred());
+  await fire(ui.accountTrigger, "click");
+  const panel = ui.accountPanel;
+  assert.equal(panel.querySelector("#saiSettingsButton").textContent.trim(), "Сменить пароль");
+  assert.equal(panel.querySelector('a[href="/profile/"]'), null);
+  assert.equal(panel.querySelector("#saiAvatars").hidden, true);
+  await fire(panel.querySelector(".sai-picker-trigger"), "click");
+  assert.equal(panel.querySelectorAll("[aria-pressed]").length, 9);
+  await fire(panel.querySelector('[aria-label="Нюша"]'), "click");
+  assert.equal(localStorage.getItem("smeshariki.avatar.user-1"), "nyusha");
+  assert.ok(ui.accountTrigger.querySelector(".sai-user-avatar img"));
+  await fire(panel.querySelector(".sai-reset-avatar"), "click");
+  assert.equal(localStorage.getItem("smeshariki.avatar.user-1"), null);
+  assert.equal(ui.accountTrigger.querySelector(".sai-user-avatar").textContent, "K");
+});
+
 function fillPassword(ui, current = "carrot123", next = "radish456", repeat = next) {
   ui.currentPassword.value = current;
   ui.newPassword.value = next;
