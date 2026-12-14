@@ -222,9 +222,15 @@
   .sai-book-unpin:hover:not(:disabled) svg{border-color:currentColor}
 }
 
+@media (width < 821px){
+  /* Limit the grid track itself so the remove button follows the cover edge. */
+  .sai-shelf-books{grid-template-columns:repeat(var(--shelf-cols,4),minmax(0,148px))}
+  .sai-book{height:auto;aspect-ratio:3 / 4}
+}
+
 @media (width < 560px){
   .sai-shelf-books{gap:12px;padding:0 8px}
-  .sai-book{height:calc(var(--book-h,204px) - 28px);padding:22px 12px 16px 20px}
+  .sai-book{padding:22px 12px 16px 20px}
 }
 
 @media (prefers-reduced-motion:reduce){

@@ -2,7 +2,6 @@
   import { onMount, tick } from 'svelte';
   import type { createLogin } from './model';
   import friends from '../../static/characters/valley-friends.webp';
-  import mobileFriends from '../../static/characters/valley-friends-mobile.webp';
   import { BrandMark } from '../../shared/ui/brand';
   import Starfall from './Starfall.svelte';
   import './login.css';
@@ -66,7 +65,6 @@
       <p>Сочиняй, читай и слушай сказки<br /> с любимыми героями</p>
     </div>
     <picture class="auth-friends">
-      <source media="(width < 900px)" srcset={mobileFriends} />
       <img src={friends} alt="Смешарики" width="1380" height="864" fetchpriority="high" />
     </picture>
   </section>

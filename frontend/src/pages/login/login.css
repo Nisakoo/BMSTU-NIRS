@@ -243,7 +243,7 @@ button, input { font: inherit; }
   }
   .auth-intro { flex: none; padding: 12px 0 14px; }
   .auth-intro h1 { font-size: clamp(1.55rem, min(7.5vw, 4.25svh), 2.625rem); }
-  .auth-intro p, .auth-card h2 { display: none; }
+  .auth-intro p { display: none; }
   .auth-friends {
     aspect-ratio: 16 / 9;
     width: min(94%, 38svh, 430px);
@@ -305,7 +305,7 @@ button, input { font: inherit; }
   .auth-form { gap: 3px; }
 }
 @media (width < 690px) and (height < 540px) {
-  .auth-friends { display: none; }
+  .auth-friends { width: min(94%, 46svh, 210px); margin: 0; }
   .auth-scene { padding-bottom: 12px; }
 }
 @media (width >= 690px) and (height < 540px) {
@@ -313,7 +313,7 @@ button, input { font: inherit; }
   .auth-brand { font-size: 1.05rem; margin-top: max(8px, env(safe-area-inset-top)); }
   .auth-intro { display: block; padding: 12px 0; }
   .auth-intro h1 { font-size: clamp(1.6rem, 3.9vw, 2.25rem); }
-  .auth-intro p, .auth-card h2 { display: none; }
+  .auth-intro p { display: none; }
   .auth-friends { width: min(86%, 65svh); margin-bottom: 28px; }
   .auth-layout { padding-block: max(6px, 50svh - 186px) max(6px, env(safe-area-inset-bottom)); }
   .auth-card { padding: 11px 14px; }
@@ -324,4 +324,14 @@ button, input { font: inherit; }
   #authLoginError { min-height: 1rem; }
   .auth-field { gap: 2px; }
   .auth-form { gap: 2px; }
+}
+
+@media (width < 900px) {
+  .auth-card h2 { font-size: clamp(1.25rem, 5.7vw, 1.5rem); margin-bottom: 12px; }
+}
+@media (width < 900px) and (height >= 840px) {
+  .auth-card { padding-block: 16px 18px; }
+  .auth-tabs { margin-bottom: 16px; }
+  .auth-intro { padding-block: 6px 8px; }
+  .auth-friends { margin-bottom: 6px; }
 }

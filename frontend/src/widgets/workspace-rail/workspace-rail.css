@@ -514,45 +514,45 @@ button, textarea { font: inherit; }
 .sai-user-avatar:has(img) { background: transparent; border-radius: 0; }
 .sai-user-avatar img { object-fit: contain; }
 
-/* The same light account menu sits in the rail and mobile drawer. */
+/* The same night account menu sits in the rail and mobile drawer. */
 #saiAccount {
-  color-scheme: light;
-  background: #fff;
-  color: #20384a;
-  border: 1px solid #dbe9ef;
+  color-scheme: dark;
+  background: #181e37;
+  color: var(--play-ink);
+  border: 1px solid #35405f;
   border-radius: 19px;
   padding: 12px;
-  --play-muted: #657583;
-  --play-divider: #e5edf0;
+  --play-muted: #bcc6df;
+  --play-divider: #323b59;
 }
 #saiAccount.sai-account-panel { width: max(100%, 272px); }
 #saiAccount :is(.sai-account-identity, .sai-drawer-identity) {
-  border-bottom: 1px solid #e5edf0;
+  border-bottom: 1px solid #323b59;
   padding: 4px 6px 12px;
 }
 #saiAccount .sai-user-avatar { width: 42px; height: 42px; }
-#saiAccount .sai-user-avatar:not(:has(img)) { background: #e1f4f9; color: #22546e; }
-#saiAccount .sai-account-action:hover { color: #174967; background: #edf7fb; }
-#saiAccount .sai-logout { color: #99354e; }
-#saiAccount .sai-logout:hover { color: #84243e; background: #ffedf2; }
-#saiAccount :focus-visible { outline: 2px solid #00678b; outline-offset: -2px; }
-.sai-picker-trigger { color: #20556c; font-weight: 850; gap: 7px; }
+#saiAccount .sai-user-avatar:not(:has(img)) { background: #304067; color: #c3e6ff; }
+#saiAccount .sai-account-action:hover { color: #eaf5ff; background: #293657; }
+#saiAccount .sai-logout { color: #ffabc4; }
+#saiAccount .sai-logout:hover { color: #ffc2d3; background: #42263f; }
+#saiAccount :focus-visible { outline: 2px solid #90d8ff; outline-offset: -2px; }
+.sai-picker-trigger { color: #a8ddff; font-weight: 850; gap: 7px; }
 .sai-picker-trigger span { width: 14px; }
 .sai-picker-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
 .sai-picker-grid button {
   display: grid; place-items: center; background: transparent; min-height: 52px;
   padding: 4px; border: 0; border-radius: 11px;
 }
-.sai-picker-grid button:hover { background: #f1f8fb; }
-.sai-picker-grid [aria-pressed=true] { background: #dbf2fb; outline: 2px solid #4089a4; outline-offset: -2px; }
+.sai-picker-grid button:hover { background: #263151; }
+.sai-picker-grid [aria-pressed=true] { background: #333455; outline: 2px solid #ffa0c6; outline-offset: -2px; }
 .sai-portrait { display: block; width: 100%; height: 100%; position: relative; overflow: hidden; }
 .sai-portrait img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .sai-picker-grid .sai-portrait { width: 44px; height: 44px; }
 .sai-reset-avatar {
   width: 100%; margin: 6px 0; min-height: 44px; border: 0; border-radius: 9px;
-  color: #20546a; background: #e3f5fa; font-size: .88rem; font-weight: 850;
+  color: #cbeaff; background: #28365a; font-size: .88rem; font-weight: 850;
 }
-.sai-reset-avatar:hover { background: #cdeef8; }
+.sai-reset-avatar:hover { background: #35497a; }
 .sai-drawer-account #saiAccount { overflow: auto; max-height: min(54dvh, 460px); }
 
 .sai-settings-close:hover:not(:disabled) { background: var(--play-raised); }
