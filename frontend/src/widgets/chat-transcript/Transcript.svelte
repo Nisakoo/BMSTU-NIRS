@@ -9,8 +9,8 @@
   import AnswerActions from "./AnswerActions.svelte";
   import type { ChatMessage, MessageActions } from "./types";
 
-  let { dialogId, transcriptLoaded, scrollSignal = 0, messages, greeting, submitting, processing, voice, actions, reportId, onreport, openVersionId, onstory, readingTimes, onstoryvisible }: {
-    dialogId: string | null; transcriptLoaded: boolean; scrollSignal?: number; messages: ChatMessage[]; greeting: boolean; submitting: boolean; processing: boolean; voice: string;
+  let { dialogId, transcriptLoaded, scrollSignal = 0, messages, greeting, submitting, processing, actions, reportId, onreport, openVersionId, onstory, readingTimes, onstoryvisible }: {
+    dialogId: string | null; transcriptLoaded: boolean; scrollSignal?: number; messages: ChatMessage[]; greeting: boolean; submitting: boolean; processing: boolean;
     actions: MessageActions; reportId: number | null; onreport: (id: number | null) => void;
     openVersionId: string | undefined; onstory: (story: StoryRef, trigger: HTMLButtonElement) => void;
     readingTimes: ReadonlyMap<string, number>; onstoryvisible: (story: StoryRef) => void;
@@ -98,7 +98,7 @@
         {/if}
       </div>
       {#if dialogId && message.role === "assistant" && message.id !== undefined && message.complete}
-        <AnswerActions {dialogId} id={message.id} {message} {actions} {voice} open={reportId === message.id} toggle={value => onreport(value ? message.id! : null)} />
+        <AnswerActions id={message.id} {message} {actions} open={reportId === message.id} toggle={value => onreport(value ? message.id! : null)} />
       {/if}
     {/each}
     {#if waiting}<StoryWaiting />{/if}

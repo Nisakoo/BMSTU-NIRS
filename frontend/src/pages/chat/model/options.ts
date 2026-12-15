@@ -1,7 +1,3 @@
-export const VOICES = [
-  ["aidar", "Айдар"],
-  ["xenia", "Ксения"],
-] as const;
 // Approximate reading time sent with a story request.
 export const LENGTH_STEPS = [
   [2, "2 мин"],
@@ -18,24 +14,3 @@ export const presets = {
   "Про чувства": "Нюша расстроилась из-за неудачи, а друзья помогли ей понять свои чувства и снова поверить в себя. Расскажи эту историю.",
   "Поучительная": "Придумай весёлую историю, в которой Крош совершает ошибку, исправляет её и понимает, почему важно говорить правду.",
 };
-
-const voiceStorageKey = "smeshariki.voice";
-
-export function readVoice(): string {
-  const defaultVoice = VOICES[0][0];
-  try {
-    const voice = localStorage.getItem(voiceStorageKey);
-    const selected = VOICES.find(([id]) => id === voice);
-    if (selected) return selected[0];
-    if (voice !== null) localStorage.setItem(voiceStorageKey, defaultVoice);
-  } catch { /* Storage can be unavailable. */ }
-  return defaultVoice;
-}
-
-export function saveVoice(voice: string) {
-  try {
-    localStorage.setItem(voiceStorageKey, voice);
-  } catch {
-    // The in-memory choice still works when storage is unavailable.
-  }
-}

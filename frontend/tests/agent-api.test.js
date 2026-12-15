@@ -454,9 +454,9 @@ test("startAudio accepts pending and ready responses", async () => {
     EventSourceImpl: FakeEventSource,
   });
 
-  assert.equal(await api.startAudio("dialog/1", "7", "aidar"), "pending");
+  assert.equal(await api.startAudio({ storyId: "story/1", versionId: "v/7" }, "aidar"), "pending");
   assert.deepEqual(calls, [[
-    "/api/v1/dialogs/dialog%2F1/messages/7/audio",
+    "/api/v1/stories/story%2F1/versions/v%2F7/audio",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -468,7 +468,7 @@ test("startAudio accepts pending and ready responses", async () => {
 test("startAudio maps unavailable and missing audio to safe codes", async () => {
   for (const [status, code] of [[401, "unauthorized"], [404, "not_found"], [503, "audio_unavailable"], [500, "audio_failed"]]) {
     const api = new AgentApi({ fetchImpl: async () => response(status, {}), EventSourceImpl: FakeEventSource });
-    await rejectsWith(api.startAudio("d", 1), code);
+    await rejectsWith(api.startAudio({ storyId: "s", versionId: "v" }, "aidar"), code);
   }
 });
 
@@ -477,13 +477,13 @@ test("getAudio returns pending or an authenticated blob", async () => {
     fetchImpl: async () => response(202, { status: "pending" }),
     EventSourceImpl: FakeEventSource,
   });
-  assert.deepEqual(await pending.getAudio("d", 1, "aidar"), { status: "pending" });
+  assert.deepEqual(await pending.getAudio({ storyId: "s", versionId: "v" }, "aidar"), { status: "pending" });
 
   const ready = new AgentApi({
     fetchImpl: async () => ({ status: 200, blob: async () => new Blob(["mp3"]) }),
     EventSourceImpl: FakeEventSource,
   });
-  const result = await ready.getAudio("d", 1, "aidar");
+  const result = await ready.getAudio({ storyId: "s", versionId: "v" }, "aidar");
   assert.equal(result.status, "ready");
   assert.equal(await result.blob.text(), "mp3");
 });
@@ -498,10 +498,10 @@ test("downloadAudio uses the download variant and returns a blob", async () => {
     EventSourceImpl: FakeEventSource,
   });
 
-  const blob = await api.downloadAudio("a/b", 9, "aidar");
+  const blob = await api.downloadAudio({ storyId: "a/b", versionId: "v/9" }, "aidar");
   assert.equal(await blob.text(), "mp3");
   assert.deepEqual(calls, [[
-    "/api/v1/dialogs/a%2Fb/messages/9/audio?voice=aidar&download=1",
+    "/api/v1/stories/a%2Fb/versions/v%2F9/audio?voice=aidar&download=1",
   ]]);
 });
 

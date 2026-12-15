@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -11,7 +12,14 @@ from smeshariki_ai.api import create_app
 from smeshariki_ai.application import AgentService, InMemoryDialogEventBroker
 from smeshariki_ai.auth import AuthService, Role, UnauthorizedError, User
 from smeshariki_ai.dialogs import DialogStoreUnavailableError, InMemoryHistoryStore
+from smeshariki_ai.speech.config import SpeechConfig
+from smeshariki_ai.speech.errors import SpeechObjectStoreError, SpeechSynthesisError
+from smeshariki_ai.speech.fake import FakeAudioEncoder, FakeSpeechProvider
+from smeshariki_ai.speech.memory import InMemoryMessageAudioStore
+from smeshariki_ai.speech.memory_objects import InMemoryAudioObjectStore
+from smeshariki_ai.speech.service import NarratorSpeechService
 from smeshariki_ai.stories.models import (
+    StoryFormat,
     StoryNotFoundError,
     StorySummary,
     StoryVersion,
@@ -67,6 +75,7 @@ class FakeStoryStore:
         text: str,
         *,
         story_id: UUID | None = None,
+        format: StoryFormat = "markdown",
         base_version_id: UUID | None = None,
     ) -> StoryVersion:
         sid = story_id or uuid4()
@@ -81,7 +90,7 @@ class FakeStoryStore:
             text=text,
             base_version_id=base_version_id,
             created_at=self._next_time(),
-            format="markdown",
+            format=format,
         )
         entry.versions.append(version)
         return version
@@ -185,7 +194,10 @@ class FakeStoryStore:
 
 
 def _client(
-    store: FakeStoryStore, *, token: str | None = "owner-token"
+    store: FakeStoryStore,
+    speech: NarratorSpeechService | None = None,
+    *,
+    token: str | None = "owner-token",
 ) -> httpx.AsyncClient:
     service = AgentService(
         SilentAgent(), InMemoryHistoryStore(), InMemoryDialogEventBroker()
@@ -194,6 +206,7 @@ def _client(
         service,
         auth_service=cast(AuthService, FakeAuthService()),
         stories=cast(StoryStore, store),
+        speech_service=speech,
     )
     cookies = {"access_token": token} if token else None
     return httpx.AsyncClient(
@@ -281,6 +294,7 @@ async def test_stories_api_library_shelf_versions_and_ownership() -> None:
         schema = (await client.get("/openapi.json")).json()["components"]["schemas"]
         assert {"pinned", "pinned_at"} <= set(schema["StorySummary"]["properties"])
         assert "pinned_version_id" in schema["StoryVersion"]["properties"]
+        assert "audio_voices" in schema["StoryVersion"]["properties"]
 
         # Deleting removes from both library and shelf.
         assert (
@@ -307,3 +321,131 @@ async def test_stories_api_library_shelf_versions_and_ownership() -> None:
     store.unavailable = True
     async with _client(store) as client:
         assert (await client.get("/api/v1/stories")).status_code == 503
+
+
+async def test_story_audio_uses_only_the_requested_saved_version() -> None:
+    store = FakeStoryStore()
+    first = store.add_version(OWNER.id, "Название", "Жил **ёжик**.")
+    last = store.add_version(
+        OWNER.id, "Правка", "Жил заяц.", story_id=first.story_id, format="plain_text"
+    )
+    provider = FakeSpeechProvider()
+    speech = NarratorSpeechService(
+        InMemoryHistoryStore(),
+        InMemoryMessageAudioStore(),
+        InMemoryAudioObjectStore(),
+        provider,
+        FakeAudioEncoder(),
+        SpeechConfig(),
+    )
+    versions = f"/api/v1/stories/{first.story_id}/versions"
+    try:
+        async with _client(store, speech) as client:
+            for version, voice in [(first, "xenia"), (last, "aidar")]:
+                path = f"{versions}/{version.version_id}"
+                audio = f"{path}/audio"
+                assert (await client.get(path)).json()["audio_voices"] == []
+                assert (
+                    await client.get(audio, params={"voice": voice})
+                ).status_code == 404
+                assert (
+                    await client.post(audio, json={"voice": voice})
+                ).status_code == 202
+                async with asyncio.timeout(2):
+                    while (
+                        response := await client.get(audio, params={"voice": voice})
+                    ).status_code == 202:
+                        await asyncio.sleep(0.01)
+                assert response.status_code == 200
+                assert response.content == b"fake-mp3"
+                assert response.headers["content-type"] == "audio/mpeg"
+                assert (await client.get(path)).json()["audio_voices"] == [voice]
+                download = await client.get(
+                    audio, params={"voice": voice, "download": 1}
+                )
+                assert (
+                    f"{version.version_id}-{voice}.mp3"
+                    in download.headers["content-disposition"]
+                )
+                assert download.content == response.content
+            assert provider.calls == [("Жил ёжик.", "xenia"), ("Жил заяц.", "aidar")]
+            assert (
+                await client.post(audio, json={"voice": "invalid"})
+            ).status_code == 422
+            other = store.add_version(OWNER.id, "Другая", "Другое.")
+            for method in ("GET", "POST"):
+                missing = await client.request(method, f"{versions}/{uuid4()}/audio")
+                wrong = await client.request(
+                    method, f"{versions}/{other.version_id}/audio"
+                )
+                async with _client(store, speech, token="stranger-token") as admin:
+                    foreign = await admin.request(
+                        method, f"{audio}?voice=aidar&download=1"
+                    )
+                assert (
+                    missing.status_code
+                    == wrong.status_code
+                    == foreign.status_code
+                    == 404
+                )
+                assert missing.json() == wrong.json() == foreign.json()
+            assert len(provider.calls) == 2
+        async with _client(store) as disabled:
+            assert (await disabled.get(path)).status_code == 200
+            assert (await disabled.post(audio)).status_code == 503
+            assert (await disabled.get(audio)).status_code == 503
+    finally:
+        await speech.shutdown()
+
+
+async def test_story_regeneration_can_fail_without_losing_the_previous_mp3() -> None:
+    store = FakeStoryStore()
+    version = store.add_version(OWNER.id, "Сказка", "Утро.")
+    path = f"/api/v1/stories/{version.story_id}/versions/{version.version_id}"
+    url = f"{path}/audio"
+    release = asyncio.Event()
+
+    class Provider(FakeSpeechProvider):
+        async def synthesize(self, text: str, *, voice: str) -> bytes:
+            if self.calls:
+                await release.wait()
+                raise SpeechSynthesisError
+            return await super().synthesize(text, voice=voice)
+
+    class Objects(InMemoryAudioObjectStore):
+        offline = False
+
+        async def get(self, key: str) -> bytes:
+            if self.offline:
+                raise SpeechObjectStoreError("private storage details")
+            return await super().get(key)
+
+    objects = Objects()
+    speech = NarratorSpeechService(
+        InMemoryHistoryStore(),
+        InMemoryMessageAudioStore(),
+        objects,
+        Provider(),
+        FakeAudioEncoder(),
+        SpeechConfig(),
+    )
+    try:
+        async with _client(store, speech) as client, asyncio.timeout(3):
+            assert (await client.post(url)).status_code == 202
+            while (await client.get(url)).status_code == 202:
+                await asyncio.sleep(0.01)
+            assert (await client.post(url)).status_code == 202
+            assert (await client.get(f"{url}?poll=1")).status_code == 202
+            assert (await client.get(f"{url}?download=1")).content == b"fake-mp3"
+            release.set()
+            while (poll := await client.get(f"{url}?poll=1")).status_code == 202:
+                await asyncio.sleep(0.01)
+            assert poll.status_code == 503
+            assert (await client.get(url)).content == b"fake-mp3"
+            objects.offline = True
+            response = await client.get(url)
+            assert response.status_code == 503
+            assert "private" not in response.text
+            assert (await client.get(path)).status_code == 200
+    finally:
+        await speech.shutdown()

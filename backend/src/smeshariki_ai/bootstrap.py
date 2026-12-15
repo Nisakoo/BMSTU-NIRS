@@ -5,6 +5,7 @@ from smeshariki_ai.agent import (
     Agent,
     LiteLLMProvider,
     LLMProvider,
+    SkillRouter,
     ToolRegistry,
 )
 from smeshariki_ai.api import create_app
@@ -20,13 +21,12 @@ from smeshariki_ai.config import Config
 from smeshariki_ai.db import (
     PostgresAdminStatsStore,
     PostgresHistoryStore,
-    PostgresMessageAudioStore,
     PostgresRefreshSessionStore,
     PostgresReportStore,
     PostgresUserStore,
     create_engine,
 )
-from smeshariki_ai.db.audio import PostgresAudioCleanupQueue
+from smeshariki_ai.db.audio import PostgresAudioCleanupQueue, PostgresAudioStore
 from smeshariki_ai.db.stories import PostgresStoryStore
 from smeshariki_ai.dialogs import HistoryStore, InMemoryHistoryStore
 from smeshariki_ai.observability import configure_logging
@@ -48,7 +48,7 @@ from smeshariki_ai.rag.story_canon import StoryCanonLookup
 from smeshariki_ai.rag.tools import GetStoryCanonTool, LookupKnowledgeTool
 from smeshariki_ai.speech.ceph import CephS3AudioObjectStore
 from smeshariki_ai.speech.encoder import AudioEncoder, FfmpegAudioEncoder
-from smeshariki_ai.speech.memory import InMemoryMessageAudioStore
+from smeshariki_ai.speech.memory import InMemoryAudioStore
 from smeshariki_ai.speech.memory_objects import InMemoryAudioObjectStore
 from smeshariki_ai.speech.objects import AudioObjectStore
 from smeshariki_ai.speech.provider import SpeechProvider
@@ -70,6 +70,13 @@ def build_agent_service(
     stories: StoryStore | None = None,
 ) -> AgentService:
     provider = LiteLLMProvider(config.llm) if llm_provider is None else llm_provider
+    router_provider = (
+        LiteLLMProvider(
+            config.llm.model_copy(update={"temperature": 0, "thinking": False})
+        )
+        if llm_provider is None
+        else llm_provider
+    )
     reader = knowledge_reader or InMemoryKnowledgeStore()
     knowledge = KnowledgeLookup(reader)
     story_canon = StoryCanonLookup(reader)
@@ -111,6 +118,7 @@ def build_agent_service(
     )
     return AgentService(
         agent=agent,
+        router=SkillRouter(router_provider),
         history_store=history_store or InMemoryHistoryStore(),
         event_broker=event_broker
         if event_broker is not None
@@ -148,7 +156,7 @@ def create_application(
             redis, socket_timeout_seconds=config.redis.timeout_seconds
         )
         history_store: HistoryStore = PostgresHistoryStore(engine)
-        audio_store = PostgresMessageAudioStore(engine)
+        audio_store = PostgresAudioStore(engine)
         audio_cleanup_queue = PostgresAudioCleanupQueue(engine)
         stories = PostgresStoryStore(engine)
         knowledge_reader = PostgresKnowledgeStore(engine)
@@ -175,7 +183,7 @@ def create_application(
     if config.speech.enabled:
         speech_service = NarratorSpeechService(
             history_store=history_store,
-            audio_store=audio_store or InMemoryMessageAudioStore(),
+            audio_store=audio_store or InMemoryAudioStore(),
             object_store=speech_object_store
             or (
                 CephS3AudioObjectStore(config.ceph)

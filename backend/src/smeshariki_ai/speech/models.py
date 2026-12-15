@@ -1,9 +1,13 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from uuid import UUID
+
+# Message primary keys are integers, story version primary keys are UUIDs.
+type AudioSourceId = int | UUID
 
 
 class SpeechStatus(StrEnum):
-    """Lifecycle of one message voiceover."""
+    """Lifecycle of one voiceover."""
 
     PENDING = "pending"
     READY = "ready"
@@ -24,9 +28,9 @@ class AudioArtifact:
 
 @dataclass(frozen=True, slots=True)
 class AudioRecord:
-    """Persisted voiceover metadata of one assistant message and voice."""
+    """Persisted voiceover metadata of one message or story version and voice."""
 
-    message_id: int
+    source_id: AudioSourceId
     voice_id: str
     status: SpeechStatus
     text_hash: str

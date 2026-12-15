@@ -115,6 +115,7 @@ async function setup(submitResponse, {
   audioStatuses = [202],
   audioGetStatuses = [200],
   audioDownloadStatuses = [200],
+  audioRead,
   audioBlob = new Blob(["mp3"]),
 } = {}) {
   await cleanup();
@@ -214,7 +215,7 @@ async function setup(submitResponse, {
         args[0],
       ), user);
     }
-    if (args[0].includes("/messages/") && args[0].includes("/audio")) {
+    if (args[0].includes("/versions/") && args[0].includes("/audio")) {
       if (/[?&]download=1/.test(args[0])) {
         audioDownloadRequests.push(args);
         const status = audioDownloadStatuses[audioDownloadRequests.length - 1] ?? audioDownloadStatuses.at(-1);
@@ -226,6 +227,7 @@ async function setup(submitResponse, {
         return { status, json: async () => ({ status: status === 200 ? "ready" : "pending" }) };
       }
       audioGetRequests.push(args);
+      if (audioRead) return audioRead();
       const status = audioGetStatuses[audioGetRequests.length - 1] ?? audioGetStatuses.at(-1);
       if (status === 202) return { status, json: async () => ({ status: "pending" }) };
       return { status, blob: async () => audioBlob };
@@ -384,9 +386,6 @@ async function setup(submitResponse, {
     audioDownloadRequests,
     objectUrls,
     revokedUrls,
-    voiceButton: get("#saiVoiceButton"),
-    voiceValue: get("#saiVoiceValue"),
-    voiceMenu: get("#saiVoiceMenu"),
     storage,
   };
 }
@@ -2383,17 +2382,38 @@ test("passwords never reach browser storage", async () => {
   assert.equal(writes.mock.calls.length, 0);
 });
 
-test("a finished answer is voiced and the action becomes download", async () => {
-  const ui = await rated();
-  const [bar] = ui.feedbackBars();
-  const voice = part(bar, "sai-voice-line");
+async function openAudioReader({ voices = [], ...options } = {}) {
+  const ref = { story_id: "story", version_id: "v2", number: 2, title: "Звезда" };
+  const ui = await setup(deferred(), {
+    readVersion: () => ({
+      status: 200, json: async () => ({ ...ref, text: "Жил ёжик.", format: "plain_text", audio_voices: voices }),
+    }),
+    ...options,
+  });
+  ui.source.emit("message_end", { message_id: 42, message: "Сказка готова.", artifact: ref });
+  await settle();
+  assert.equal(document.querySelector("#saiVoiceButton, .sai-voice-picker, .sai-voice-button, audio"), null);
+  const pill = ui.messages.querySelector(".sai-story-pill");
+  await fire(pill, "click");
+  const reader = document.querySelector("#saiStoryReader");
+  return { ...ui, reader, picker: reader.querySelector(".sai-voice-picker"), pill };
+}
+
+async function selectVoice(ui, id) {
+  await fire(ui.picker, "click");
+  await fire(ui.reader.querySelector(`[data-voice="${id}"]`), "click");
+}
+
+test("only the reader voices the saved story version and offers playback and download", async () => {
+  const ui = await openAudioReader();
+  const voice = ui.reader.querySelector(".sai-voice-line");
   const action = voice.querySelector(".sai-voice-button");
   const refresh = voice.querySelector(".sai-voice-refresh");
   const state = voice.querySelector(".sai-voice-state");
   const player = voice.querySelector(".sai-player");
   const audio = player.querySelector("audio");
 
-  assert.equal(action.textContent, "Озвучить");
+  assert.equal(action.textContent.trim(), "Озвучить");
   assert.equal(refresh.hidden, true);
   assert.equal(player.hidden, true);
 
@@ -2401,10 +2421,13 @@ test("a finished answer is voiced and the action becomes download", async () => 
   await settle();
 
   assert.equal(ui.audioRequests.length, 1);
-  assert.equal(ui.audioRequests[0][0], "/api/v1/dialogs/dialog-1/messages/42/audio");
+  assert.equal(ui.audioRequests[0][0], "/api/v1/stories/story/versions/v2/audio");
   assert.equal(ui.audioRequests[0][1].method, "POST");
   assert.deepEqual(JSON.parse(ui.audioRequests[0][1].body), { voice: "aidar" });
-  assert.equal(action.textContent, "Готовим озвучку…");
+  assert.equal(action.textContent.trim(), "Озвучить");
+  assert.equal(action.disabled, true);
+  assert.equal(voice.firstElementChild, state);
+  assert.equal(state.classList.contains("sai-sr-only"), false);
   assert.equal(state.textContent, "Готовим озвучку…");
   assert.equal(ui.timers.size, 1);
 
@@ -2412,41 +2435,34 @@ test("a finished answer is voiced and the action becomes download", async () => 
   assert.equal(ui.audioGetRequests.length, 1);
   assert.equal(
     ui.audioGetRequests[0][0],
-    "/api/v1/dialogs/dialog-1/messages/42/audio?voice=aidar",
+    "/api/v1/stories/story/versions/v2/audio?voice=aidar&poll=1",
   );
-  assert.equal(action.textContent, "Скачать");
+  assert.equal(action.textContent.trim(), "Скачать");
   assert.equal(player.hidden, false);
   assert.match(audio.src, /^blob:test-/);
   assert.equal(ui.objectUrls.length, 1);
   assert.equal(refresh.hidden, false);
 });
 
-test("an already voiced saved answer shows download without a new POST", async () => {
-  const ui = await setup(deferred(), {
-    dialogs: SAVED,
-    transcripts: {
-      "d-2": transcript("Ракета", [
-        { id: 12, role: "assistant", content: "Однажды…", created_at: "x", feedback: null, audio_voices: ["aidar"] },
-      ]),
-    },
-  });
-  fire(ui.historyItems()[0], "click");
-  await settle();
-
-  const [bar] = ui.feedbackBars();
-  const voice = part(bar, "sai-voice-line");
+test("a saved version has an authenticated download without a new POST", async () => {
+  const ui = await openAudioReader({ voices: ["aidar"] });
+  const voice = ui.reader.querySelector(".sai-voice-line");
   const action = voice.querySelector(".sai-voice-button");
   const refresh = voice.querySelector(".sai-voice-refresh");
   const player = voice.querySelector(".sai-player");
   const audio = player.querySelector("audio");
-  assert.equal(action.textContent, "Скачать");
+  assert.equal(action.textContent.trim(), "Скачать");
   assert.equal(refresh.hidden, false);
   assert.equal(player.hidden, false);
   assert.equal(
     audio.getAttribute("src"),
-    "/api/v1/dialogs/d-2/messages/12/audio?voice=aidar",
+    "/api/v1/stories/story/versions/v2/audio?voice=aidar",
   );
   assert.equal(ui.audioRequests.length, 0);
+  assert.equal(audio.preload, "metadata");
+  Object.defineProperty(audio, "duration", { value: 121.5 });
+  await fire(audio, "loadedmetadata");
+  assert.equal(player.querySelector(".sai-player-time:last-child").textContent, "2:01");
 
   await fire(action, "click");
   await settle();
@@ -2454,7 +2470,7 @@ test("an already voiced saved answer shows download without a new POST", async (
   assert.equal(ui.audioDownloadRequests.length, 1);
   assert.equal(
     ui.audioDownloadRequests[0][0],
-    "/api/v1/dialogs/d-2/messages/12/audio?voice=aidar&download=1",
+    "/api/v1/stories/story/versions/v2/audio?voice=aidar&download=1",
   );
   assert.equal(ui.objectUrls.length, 1);
   assert.equal(ui.revokedUrls.length, 0);
@@ -2463,43 +2479,34 @@ test("an already voiced saved answer shows download without a new POST", async (
 });
 
 test("a failed voiceover leaves a safe message and the original action", async () => {
-  const ui = await rated({ audioStatuses: [503] });
-  const [bar] = ui.feedbackBars();
+  const ui = await openAudioReader({ audioStatuses: [503] });
+  const bar = ui.reader;
   const action = bar.querySelector(".sai-voice-button");
   const state = bar.querySelector(".sai-voice-state");
 
   await fire(action, "click");
   await settle();
 
-  assert.equal(action.textContent, "Озвучить");
+  assert.equal(action.textContent.trim(), "Озвучить");
   assert.equal(state.textContent, "Озвучка недоступна");
   assert.equal(ui.audioGetRequests.length, 0);
 });
 
-test("switching stories stops the current player", async () => {
-  const ui = await setup(deferred(), {
-    dialogs: SAVED,
-    transcripts: {
-      "d-2": transcript("Ракета", [
-        { id: 12, role: "assistant", content: "Однажды…", created_at: "x", feedback: null, audio_voices: ["aidar"] },
-      ]),
-      "d-1": transcript("Без названия", []),
-    },
-  });
-  fire(ui.historyItems()[0], "click");
-  await settle();
-  const player = ui.feedbackBars()[0].querySelector(".sai-player");
-  const audio = player.querySelector("audio");
-  assert.equal(player.hidden, false);
-
-  fire(ui.historyItems()[1], "click");
-  await settle();
-
-  assert.equal(audio.paused, true);
-  assert.ok(HTMLMediaElement.prototype.load.mock.contexts.includes(audio));
+test("closing the reader stops playback and polling and reopening finds the recording", async () => {
+  const voices = [];
+  const ui = await openAudioReader({ voices });
+  await fire(ui.reader.querySelector(".sai-voice-button"), "click");
+  const audio = ui.reader.querySelector("audio");
+  await fire(ui.reader.querySelector(".sai-story-close"), "click");
+  assert.equal(ui.timers.size, 0);
+  assert.ok(HTMLMediaElement.prototype.pause.mock.contexts.includes(audio));
+  voices.push("aidar");
+  await fire(ui.pill, "click");
+  assert.equal(document.querySelector("#saiStoryReader .sai-player").hidden, false);
+  assert.equal(ui.audioRequests.length, 1);
 });
 
-test("pickers support arrow keys, Escape, outside focus and preserve the draft", async () => {
+test("the length picker supports arrow keys, Escape, outside focus and preserve the draft", async () => {
   const ui = await setup(deferred());
   input(ui.prompt, "Вечер у реки");
   await fire(ui.lengthButton, "click");
@@ -2511,15 +2518,7 @@ test("pickers support arrow keys, Escape, outside focus and preserve the draft",
   await fire(document.activeElement, "keydown", { key: "Escape" });
   assert.equal(document.activeElement, ui.lengthButton);
   assert.equal(ui.lengthPanel.hidden, true);
-  await fire(ui.voiceButton, "click");
-  await fire(document.activeElement, "keydown", { key: "ArrowRight" });
-  assert.equal(document.activeElement.dataset.voice, "xenia");
-  await fire(document.activeElement, "click");
-  assert.equal(document.activeElement, ui.voiceButton);
-  assert.equal(ui.voiceValue.textContent, "Ксения");
-  await fire(ui.voiceButton, "click");
   await fire(ui.lengthButton, "click");
-  assert.equal(ui.voiceMenu.hidden, true);
   assert.equal(ui.lengthPanel.hidden, false);
   flushSync(() => ui.prompt.focus());
   assert.equal(ui.lengthPanel.hidden, true);
@@ -2527,23 +2526,22 @@ test("pickers support arrow keys, Escape, outside focus and preserve the draft",
   assert.equal(ui.requests.filter(([path]) => path.endsWith("/messages")).length, 0);
 });
 
-test("the voice picker stores the selected voice", async () => {
-  const ui = await setup(deferred());
-  assert.equal(ui.voiceMenu.hidden, true);
-
-  fire(ui.voiceButton, "click");
-  assert.equal(ui.voiceMenu.hidden, false);
-  assert.equal(ui.voiceButton.getAttribute("aria-expanded"), "true");
-  const options = Array.from(ui.voiceMenu.children);
-  assert.deepEqual(options.map(option => [option.dataset.voice, option.textContent.trim()]), [
-    ["aidar", "Айдар"],
-    ["xenia", "Ксения"],
-  ]);
-  assert.equal(options[0].getAttribute("aria-selected"), "true");
-
-  fire(options[1], "click");
+test("the reader remembers the chosen voice and uses it for this version", async () => {
+  const ui = await openAudioReader();
+  await fire(ui.picker, "click");
+  const options = ui.reader.querySelectorAll('[role="option"]');
+  assert.deepEqual(Array.from(options, option => option.textContent.trim()), ["Айдар", "Ксения"]);
+  assert.equal(document.activeElement, options[0]);
+  await fire(options[0], "keydown", { key: "ArrowDown" });
+  assert.equal(document.activeElement, options[1]);
+  await fire(options[1], "keydown", { key: "Escape" });
+  assert.equal(ui.picker.getAttribute("aria-expanded"), "false");
+  assert.equal(document.activeElement, ui.picker);
+  assert.ok(ui.reader.open);
+  await selectVoice(ui, "xenia");
   assert.equal(ui.storage.getItem("smeshariki.voice"), "xenia");
-  assert.equal(ui.voiceMenu.hidden, true);
+  await fire(ui.reader.querySelector(".sai-voice-button"), "click");
+  assert.deepEqual(JSON.parse(ui.audioRequests[0][1].body), { voice: "xenia" });
 });
 
 test.each([
@@ -2553,35 +2551,14 @@ test.each([
   ["kseniya", "aidar", "Айдар"],
   ["eugene", "aidar", "Айдар"],
   ["unknown", "aidar", "Айдар"],
-])("loading the chat resolves the stored voice %s to %s", async (storedVoice, expectedId, label) => {
-  const ui = await setup(deferred(), { storedVoice });
-  assert.equal(ui.voiceValue.textContent, label);
-  assert.equal(ui.voiceButton.getAttribute("aria-label"), `Выбрать голос рассказчика, сейчас ${label}`);
+])("opening the reader resolves the stored voice %s to %s", async (storedVoice, expectedId, label) => {
+  const ui = await openAudioReader({ storedVoice });
+  assert.equal(ui.picker.textContent.trim(), label);
+  await fire(ui.picker, "click");
+  assert.equal(ui.reader.querySelector('[aria-selected="true"]').dataset.voice, expectedId);
+  await fire(ui.reader.querySelector(".sai-story-scroll"), "pointerdown");
+  assert.equal(ui.picker.getAttribute("aria-expanded"), "false");
   assert.equal(ui.storage.getItem("smeshariki.voice"), expectedId);
-  await fire(ui.voiceButton, "click");
-  assert.equal(ui.voiceMenu.querySelector('[aria-selected="true"]').dataset.voice, expectedId);
-});
-
-test("the chosen voice is sent with a new voiceover request", async () => {
-  const response = deferred();
-  const ui = await setup(response);
-  fire(ui.voiceButton, "click");
-  fire(ui.voiceMenu.querySelector('[data-voice="xenia"]'), "click");
-
-  input(ui.prompt, "История");
-  const submission = fire(ui.form, "submit");
-  response.resolve({ status: 202 });
-  await submission;
-  ui.source.emit("message_start");
-  ui.source.emit("message_end", { message_id: 42 });
-  await settle();
-
-  const [bar] = ui.feedbackBars();
-  const [action] = part(bar, "sai-voice-line").children;
-  await fire(action, "click");
-  await settle();
-
-  assert.deepEqual(JSON.parse(ui.audioRequests[0][1].body), { voice: "xenia" });
 });
 
 test("a failed history read leaves a pending dialog creation retry active", async () => {
@@ -2614,47 +2591,25 @@ test("a reconnect keeps history navigation locked until the transcript arrives",
   assert.equal(FakeEventSource.instances.at(-1).url, "/api/v1/dialogs/d-2/events");
 });
 
-test("a late voiceover leaves the selected voice playing and available for download", async () => {
-  const ui = await setup(deferred(), {
-    dialogs: SAVED,
-    transcripts: {
-      "d-2": transcript("Ракета", [
-        { id: 12, role: "assistant", content: "Однажды…", feedback: null, audio_voices: ["baya", "xenia"] },
-      ]),
-    },
-  });
-  await fire(ui.historyItems()[0], "click");
-  FakeEventSource.instances.at(-1).emit("ready");
-  const bar = ui.feedbackBars()[0];
-  const action = bar.querySelector(".sai-voice-button");
-  const audio = bar.querySelector("audio");
-  const toggle = bar.querySelector(".sai-player-toggle");
+test("changing voices stops polling and ignores the earlier response", async () => {
+  const reply = deferred();
+  const ui = await openAudioReader({ voices: ["xenia"], audioRead: () => reply.promise });
+  const action = ui.reader.querySelector(".sai-voice-button");
   await fire(action, "click");
-  assert.equal(ui.timers.size, 1);
-  await fire(ui.voiceButton, "click");
-  await fire(ui.voiceMenu.querySelector('[data-voice="xenia"]'), "click");
+  await ui.runNextTimer();
+  assert.equal(ui.audioGetRequests.length, 1);
+  await selectVoice(ui, "xenia");
+  const audio = ui.reader.querySelector("audio");
+  assert.match(audio.src, /voice=xenia$/);
   await fire(audio, "play");
-  assert.equal(toggle.getAttribute("aria-label"), "Поставить на паузу");
-  assert.equal(action.textContent, "Скачать");
-  assert.equal(action.disabled, false);
-  const selectedUrl = audio.src;
-  assert.match(selectedUrl, /voice=xenia$/);
-  HTMLMediaElement.prototype.pause.mockClear();
-  HTMLMediaElement.prototype.load.mockClear();
-
-  await fire(action, "click");
-  assert.match(ui.audioDownloadRequests[0][0], /voice=xenia&download=1$/);
-  assert.equal(await ui.runNextTimer(), true);
-  assert.match(ui.audioGetRequests[0][0], /voice=aidar$/);
-  assert.equal(audio.src, selectedUrl);
-  assert.equal(toggle.getAttribute("aria-label"), "Поставить на паузу");
-  assert.equal(HTMLMediaElement.prototype.pause.mock.calls.length, 0);
-  assert.equal(HTMLMediaElement.prototype.load.mock.calls.length, 0);
-
-  await fire(ui.voiceButton, "click");
-  await fire(ui.voiceMenu.querySelector('[data-voice="aidar"]'), "click");
-  assert.equal(action.textContent, "Скачать");
-  assert.match(audio.src, /^blob:test-/);
+  reply.resolve({ status: 202 });
+  await settle();
+  assert.equal(ui.timers.size, 0);
+  assert.equal(ui.reader.querySelector(".sai-player-toggle").getAttribute("aria-label"), "Поставить на паузу");
+  assert.equal(action.textContent.trim(), "Скачать");
+  assert.match(audio.src, /voice=xenia$/);
+  await selectVoice(ui, "aidar");
+  assert.equal(action.textContent.trim(), "Озвучить");
 });
 
 test.each(["click", "Enter"])("%s starts a fresh focused draft immediately and blocks duplicate sends", async method => {

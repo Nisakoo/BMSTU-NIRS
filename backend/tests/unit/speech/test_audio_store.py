@@ -175,7 +175,7 @@ async def test_legacy_audio_can_be_moved_to_object_storage(
 ) -> None:
     record = await store.start(1, "eugene", text_hash="t", voice_version="v")
     store._records[(1, "eugene")] = record.__class__(
-        message_id=1,
+        source_id=1,
         voice_id="eugene",
         status=SpeechStatus.READY,
         text_hash="t",

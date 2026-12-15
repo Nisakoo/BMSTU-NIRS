@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { LENGTH_STEPS, VOICES, presets } from "../model/options";
+  import { LENGTH_STEPS, presets } from "../model/options";
 
-  let { disabled, waiting, voice, chooseVoice, submit, settings, welcome }: {
-    disabled: boolean; waiting: boolean; voice: string; chooseVoice: (id: string) => void;
+  let { disabled, waiting, submit, settings, welcome }: {
+    disabled: boolean; waiting: boolean;
     submit: (text: string, minutes: number | null) => Promise<boolean>; settings: boolean; welcome: boolean;
   } = $props();
   const topics = Object.keys(presets) as Array<keyof typeof presets>;
@@ -18,9 +18,8 @@
   let draft = $state("");
   let preset = $state("");
   let step = $state(LENGTH_STEPS.length - 1);
-  let menu = $state<"length" | "voice" | null>(null);
+  let menuOpen = $state(false);
   let length = $derived(LENGTH_STEPS[step]);
-  let label = $derived(VOICES.find(([id]) => id === voice)?.[1] ?? VOICES[0][1]);
   let expanded = $state(false);
   let measure: HTMLTextAreaElement;
   let prompt: HTMLTextAreaElement;
@@ -28,9 +27,7 @@
   let controls: HTMLDivElement;
   let lengthButton: HTMLButtonElement;
   let lengthPanel: HTMLDivElement;
-  let voiceButton: HTMLButtonElement;
-  let voiceMenu: HTMLDivElement;
-  $effect(() => { if (disabled || settings) menu = null; });
+  $effect(() => { if (disabled || settings) menuOpen = false; });
   let revision = 0;
   function isTouchInput() {
     return window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches ?? false;
@@ -39,7 +36,7 @@
     revision++;
     draft = value;
     preset = topic;
-    menu = null;
+    menuOpen = false;
   }
   function fit(value: string) {
     measure.value = value;
@@ -64,7 +61,7 @@
     event.preventDefault();
     if (disabled || waiting) return;
     if (!draft.trim()) return prompt.focus();
-    menu = null;
+    menuOpen = false;
     const sentDraft = draft;
     const sentPreset = preset;
     edit("");
@@ -79,12 +76,12 @@
     if (event.pointerType === "touch" && document.activeElement === prompt) event.preventDefault();
   }
 
-  async function toggle(value: "length" | "voice") {
-    menu = menu === value ? null : value;
-    if (!menu) return;
+  async function toggle() {
+    menuOpen = !menuOpen;
+    if (!menuOpen) return;
     await tick();
-    if (menu !== value) return;
-    const panel = value === "voice" ? voiceMenu : lengthPanel;
+    if (!menuOpen) return;
+    const panel = lengthPanel;
     const selected = panel.querySelector<HTMLButtonElement>('[aria-selected="true"]');
     if (selected) showOption(panel, selected);
   }
@@ -98,19 +95,18 @@
   }
 
   function closeMenu() {
-    const trigger = menu === "length" ? lengthButton : voiceButton;
-    menu = null;
-    if (document.activeElement !== prompt) trigger.focus({ preventScroll: true });
+    menuOpen = false;
+    if (document.activeElement !== prompt) lengthButton.focus({ preventScroll: true });
   }
 
   function keys(e: KeyboardEvent) {
-    if (!menu || e.defaultPrevented) return;
+    if (!menuOpen || e.defaultPrevented) return;
     if (e.key === "Escape") {
       e.preventDefault();
       closeMenu();
       return;
     }
-    const panel = menu === "voice" ? voiceMenu : lengthPanel;
+    const panel = lengthPanel;
     if (!panel.contains(e.target as Node)) return;
     const options = Array.from(panel.querySelectorAll("button"));
     const current = options.indexOf(document.activeElement as HTMLButtonElement);
@@ -124,14 +120,13 @@
     }
     e.preventDefault();
     showOption(panel, options[next]);
-    if (menu === "length") step = next;
+    step = next;
   }
 
   function outside(e: Event) {
-    if (!menu) return;
+    if (!menuOpen) return;
     const node = e.target as Node;
-    const otherTrigger = menu === "voice" ? lengthButton : voiceButton;
-    if (!controls.contains(node) || (e.type === "focusin" && node === otherTrigger)) menu = null;
+    if (!controls.contains(node)) menuOpen = false;
   }
 </script>
 
@@ -163,27 +158,9 @@
       }}></textarea>
     <div class="sai-controls" role="group" aria-label="Параметры сказки" bind:this={controls} onpointerdown={keepKeyboard}>
       <div class="sai-picker-anchor">
-        <button class="sai-picker sai-voice-picker" id="saiVoiceButton" type="button" aria-haspopup="listbox"
-          aria-expanded={menu === "voice"} aria-controls="saiVoiceMenu" aria-label={`Выбрать голос рассказчика, сейчас ${label}`}
-          {disabled} bind:this={voiceButton} onclick={() => toggle("voice")}>
-          <svg class="sai-picker-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8M21 10v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-          </svg>
-          <span class="sai-picker-value"><span class="sai-option-label">Голос</span><span id="saiVoiceValue">{label}</span></span>
-          {@render chevron()}
-        </button>
-        <div class="sai-choice-panel" id="saiVoiceMenu" role="listbox" aria-label="Голос рассказчика"
-          hidden={menu !== "voice"} bind:this={voiceMenu}>
-          {#each VOICES as [id, name] (id)}
-            <button type="button" role="option" data-voice={id} aria-selected={voice === id} {disabled}
-              tabindex={voice === id ? 0 : -1} onclick={() => { chooseVoice(id); closeMenu(); }}>{name}</button>
-          {/each}
-        </div>
-      </div>
-      <div class="sai-picker-anchor">
         <button class="sai-picker sai-length-button" id="saiLengthButton" type="button" aria-haspopup="listbox"
-          aria-expanded={menu === "length"} aria-controls="saiLengthPanel" aria-label={`Длина истории: ${length[1]}`}
-          {disabled} bind:this={lengthButton} onclick={() => toggle("length")}>
+          aria-expanded={menuOpen} aria-controls="saiLengthPanel" aria-label={`Длина истории: ${length[1]}`}
+          {disabled} bind:this={lengthButton} onclick={toggle}>
           <svg class="sai-picker-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
             <path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -192,7 +169,7 @@
           {@render chevron()}
         </button>
         <div class="sai-choice-panel" id="saiLengthPanel" role="listbox" aria-label="Время чтения"
-          hidden={menu !== "length"} bind:this={lengthPanel}>
+          hidden={!menuOpen} bind:this={lengthPanel}>
           {#each LENGTH_STEPS as [, name], i (name)}
             <button type="button" role="option" aria-selected={step === i} tabindex={step === i ? 0 : -1}
               {disabled} onclick={() => { step = i; closeMenu(); }}>{name}</button>

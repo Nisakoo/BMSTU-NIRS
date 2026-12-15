@@ -1,3 +1,4 @@
+import { createVoiceRequests } from "../../../features/voiceover";
 import { readStoryRef, type AgentApi, type DialogEventType, type StoryRef, type StoryVersion } from "../../../entities/dialog";
 import { type AuthApi, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
 import {
@@ -19,13 +20,12 @@ import {
   writeCachedTranscript,
 } from "../../../shared/lib/user-cache";
 import type { MessageActions } from "../../../widgets/chat-transcript";
-import { readVoice, saveVoice } from "./options";
 import { busy, initialState, reduceChat } from "./state";
 
 const RUN_CHECK_MS = 3000;
 
 export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string) => void) {
-  const store = createStore({ ...initialState, voice: readVoice() }, reduceChat);
+  const store = createStore(initialState, reduceChat);
   const { dispatch, getState } = store;
   const storyRequests = new Map<string, Promise<StoryVersion>>();
   let disposed = false;
@@ -655,16 +655,8 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     return {
       rate: (msg, score) => withSession(() => score === null ? api.clearFeedback(id, msg) : api.setFeedback(id, msg, score)),
       report: (msg, reason, comment) => withSession(() => api.reportMessage(id, msg, reason, comment)),
-      startAudio: (msg, voice) => withSession(() => api.startAudio(id, msg, voice)),
-      getAudio: (msg, voice) => withSession(() => api.getAudio(id, msg, voice)),
-      downloadAudio: (msg, voice) => withSession(() => api.downloadAudio(id, msg, voice)),
       notify: (text, kind) => { if (getState().dialogId === id) notify(text, kind); },
     };
-  }
-
-  function chooseVoice(voice: string) {
-    dispatch({ type: "voice", voice });
-    saveVoice(voice);
   }
 
   function readStory(story: StoryRef) {
@@ -734,8 +726,9 @@ export function createChat(api: AgentApi, auth: AuthApi, navigate: (url: string)
     return true;
   }
 
-  return { store, chooseVoice, start, destroy, list, listStories, open, create, remove, submit, logout, dismissNews, actions,
+  return { store, start, destroy, list, listStories, open, create, remove, submit, logout, dismissNews, actions,
     isUnloading: () => disposed,
+    audio: createVoiceRequests(api, withSession, () => getState().user?.id),
     readStory, listVersions, pinStory, unpinStory, deleteStory,
     changePassword: (values: PasswordChange) => withSession(() => auth.changePassword(values)) };
 }

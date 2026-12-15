@@ -22,6 +22,7 @@ export interface StoryRef {
 }
 
 export interface StoryVersion extends StoryRef {
+  audioVoices: string[];
   text: string;
   format: 'plain_text' | 'markdown';
   pinnedVersionId: string | null;

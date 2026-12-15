@@ -21,6 +21,13 @@ def test_normalize_removes_common_markdown_but_keeps_dialogue_dashes() -> None:
     )
 
 
+def test_normalize_reader_emphasis_and_bullets() -> None:
+    assert (
+        normalize_text("* *Крош*\n- _Ёжик_\n\n— Раз, два!")
+        == "Крош\nЁжик\n\n— Раз, два!"
+    )
+
+
 def test_normalize_turns_markdown_links_into_their_text() -> None:
     assert normalize_text("Смотри [луну](https://example.test) и <b>звёзды</b>.") == (
         "Смотри луну и звёзды."

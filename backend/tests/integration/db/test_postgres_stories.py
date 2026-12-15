@@ -1,6 +1,5 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
 from uuid import uuid4
 
 import httpx
@@ -11,8 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from test_postgres_history import CONFIG, DATABASE_URL, add_user, migrate_fresh
 from test_postgres_history import engine as engine
 
-from smeshariki_ai.agent import AgentResponse, AgentStreamEvent, Message, UserRequest
-from smeshariki_ai.agent.models import StoryIntent
+from smeshariki_ai.agent import (
+    Agent,
+    AgentConfig,
+    LLMResponse,
+    LLMTextDelta,
+    Message,
+    ToolRegistry,
+)
+from smeshariki_ai.agent.prompts import load_system_prompt
+from smeshariki_ai.agent.router import SkillRouter
 from smeshariki_ai.api import create_app
 from smeshariki_ai.api.auth import current_user
 from smeshariki_ai.application import AgentService, InMemoryDialogEventBroker
@@ -26,19 +33,29 @@ from smeshariki_ai.stories.models import StoryDraft, StoryNotFoundError, Version
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL is not set")
 
 
-class StoryAgent:
-    async def run(
-        self, history: Sequence[Message], request: UserRequest
-    ) -> AsyncIterator[AgentStreamEvent]:
-        if request.generate_story:
-            base = (
-                request.story_context.text if request.story_context else request.content
-            )
-            yield AgentResponse(content=f"Сказка: {base}")
-        elif request.content == "Переделай концовку":
-            yield StoryIntent(action="clarify")
-        else:
-            yield StoryIntent(action="create", title=request.content)
+class StoryProvider:
+    def __init__(self, *answers: str):
+        self.answers = list(answers)
+        self.calls = []
+
+    async def stream(self, messages, tools, max_tokens=None):
+        self.calls.append(messages)
+        answer = self.answers.pop(0)
+        yield LLMTextDelta(content=answer)
+        yield LLMResponse(content=answer)
+
+
+def story_service(history, stories, routing, writing):
+    agent = Agent(
+        writing, ToolRegistry(()), AgentConfig(system_prompt=load_system_prompt())
+    )
+    return AgentService(
+        agent,
+        history,
+        InMemoryDialogEventBroker(),
+        stories,
+        router=SkillRouter(routing),
+    )
 
 
 async def test_story_flow_preserves_version_choice_across_connections(
@@ -48,7 +65,9 @@ async def test_story_flow_preserves_version_choice_across_connections(
     stranger = await add_user(engine, "story-admin")
     history = PostgresHistoryStore(engine)
     stories = PostgresStoryStore(engine)
-    service = AgentService(StoryAgent(), history, InMemoryDialogEventBroker(), stories)
+    routing = StoryProvider("writer", "writer", "editor")
+    writing = StoryProvider("Звезда\nСказка: Звезда", "Солнце\nСказка: Солнце")
+    service = story_service(history, stories, routing, writing)
     app = create_app(service, stories=stories)
     user = User(id=owner, login="story-owner", role=Role.USER)
     app.dependency_overrides[current_user] = lambda: user
@@ -86,7 +105,14 @@ async def test_story_flow_preserves_version_choice_across_connections(
         assert question["clarification"]["resolved"] is False
         assert len(question["clarification"]["options"]) == 2
 
-    service = AgentService(StoryAgent(), history, InMemoryDialogEventBroker(), stories)
+    assert len(routing.calls) == 3
+    assert len(writing.calls) == 2
+    assert routing.calls[1][1].content == "Сказка готова."
+    assert "writer" not in stream.text
+    assert artifact["title"] == "Звезда"
+    routing = StoryProvider("editor")
+    writing = StoryProvider("Первое исправление", "Сказка: Сказка: Звезда")
+    service = story_service(history, stories, routing, writing)
     app = create_app(service, stories=stories)
     app.dependency_overrides[current_user] = lambda: user
     selection = f"{path}/clarifications/{question['message_id']}"
@@ -138,6 +164,12 @@ async def test_story_flow_preserves_version_choice_across_connections(
         new_version = (
             await client.get(f"{story}/versions/{versions[0]['version_id']}")
         ).json()
+        assert len(routing.calls) == 1
+        assert len(writing.calls) == 2
+        assert all(
+            call[-2].content.endswith("Сказка: Звезда") for call in writing.calls
+        )
+        assert new_version["title"] == "Звезда"
         assert new_version["format"] == "markdown"
         assert new_version["base_version_id"] == base_id
         assert new_version["text"] == "Сказка: Сказка: Звезда"
@@ -267,7 +299,7 @@ async def test_migration_preserves_existing_version_and_markdown_source() -> Non
         assert created is not None and created[1].artifact is not None
         revision = created[1].artifact
         app = create_app(
-            AgentService(StoryAgent(), history, InMemoryDialogEventBroker(), stories),
+            story_service(history, stories, StoryProvider(), StoryProvider()),
             stories=stories,
         )
         app.dependency_overrides[current_user] = lambda: User(

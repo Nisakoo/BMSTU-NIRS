@@ -45,6 +45,8 @@ function setupShelf({
   let meCalls = 0;
   let refreshCalls = 0;
 
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.stubGlobal("HTMLDialogElement", window.HTMLDialogElement);
   Object.defineProperty(HTMLDialogElement.prototype, "show", {
     configurable: true, writable: true, value() { this.open = true; },
@@ -271,6 +273,7 @@ test("shelf renders standing books on wooden planks, opens reader, and unpins fr
         ...v1,
         format: "markdown",
         text: "Текст первой версии",
+        audio_voices: ["aidar"],
         pinned_version_id: items.find(i => i.latest.story_id === "story-1")?.pinned_version_id ?? null,
       }),
     }),
@@ -318,6 +321,7 @@ test("shelf renders standing books on wooden planks, opens reader, and unpins fr
   assert.equal(reader.querySelector(".sai-story-size").textContent, "22");
   await fire(reader.querySelector(".sai-story-size"), "click");
   assert.match(reader.textContent, /Текст первой версии/);
+  assert.equal(reader.querySelector("audio").getAttribute("src"), "/api/v1/stories/story-1/versions/v-1/audio?voice=aidar");
 
   // Unpin inside reader: book disappears from shelf, reader stays open with "На полку" for 1-click undo.
   await fire(reader.querySelector(".sai-story-pin"), "click");

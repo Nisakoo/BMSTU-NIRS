@@ -49,8 +49,10 @@ export function readStoryRef(value: unknown): StoryRef | undefined {
   return { storyId: value.story_id, versionId: value.version_id, number: value.number, title: value.title };
 }
 
-export function audioUrl(dialogId: string, messageId: number | string, voice: string | null = null) {
-  const base = `/api/v1/dialogs/${encodeURIComponent(dialogId)}/messages/${encodeURIComponent(messageId)}/audio`;
+type AudioTarget = Pick<StoryRef, "storyId" | "versionId">;
+
+export function audioUrl({ storyId, versionId }: AudioTarget, voice: string | null = null) {
+  const base = `/api/v1/stories/${encodeURIComponent(storyId)}/versions/${encodeURIComponent(versionId)}/audio`;
   return voice === null ? base : `${base}?voice=${encodeURIComponent(voice)}`;
 }
 
@@ -248,11 +250,12 @@ export class AgentApi {
     );
     const ref = readStoryRef(body);
     if (!isObject(body) || !ref || ref.storyId !== storyId || ref.versionId !== versionId
+      || (body.audio_voices !== undefined && !isVoiceList(body.audio_voices))
       || typeof body.text !== "string" || (body.format !== "plain_text" && body.format !== "markdown")
       || (body.pinned_version_id !== undefined && body.pinned_version_id !== null && typeof body.pinned_version_id !== "string")) {
       throw new AgentApiError("invalid_response");
     }
-    return { ...ref, text: body.text, format: body.format, pinnedVersionId: body.pinned_version_id ?? null };
+    return { ...ref, audioVoices: body.audio_voices ?? [], text: body.text, format: body.format, pinnedVersionId: body.pinned_version_id ?? null };
   }
 
   async pinStoryVersion(storyId: string, versionId: string) {
@@ -324,17 +327,15 @@ export class AgentApi {
     });
   }
 
-  async startAudio(dialogId: string, messageId: number | string, voice: string | null = null) {
-    const init = voice === null
-      ? { method: "POST" }
-      : {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ voice }),
-        };
+  async startAudio(story: AudioTarget, voice: string) {
+    const init = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voice }),
+    };
     let response;
     try {
-      response = await this.fetchImpl(audioUrl(dialogId, messageId), init);
+      response = await this.fetchImpl(audioUrl(story), init);
     } catch {
       throw new AgentApiError("audio_failed");
     }
@@ -357,10 +358,10 @@ export class AgentApi {
     return body.status;
   }
 
-  async getAudio(dialogId: string, messageId: number | string, voice: string | null = null): Promise<{ status: "pending" } | { status: "ready"; blob: Blob }> {
+  async getAudio(story: AudioTarget, voice: string): Promise<{ status: "pending" } | { status: "ready"; blob: Blob }> {
     let response;
     try {
-      response = await this.fetchImpl(audioUrl(dialogId, messageId, voice));
+      response = await this.fetchImpl(`${audioUrl(story, voice)}&poll=1`);
     } catch {
       throw new AgentApiError("audio_failed");
     }
@@ -379,12 +380,11 @@ export class AgentApi {
     }
   }
 
-  async downloadAudio(dialogId: string, messageId: number | string, voice: string | null = null) {
-    const url = audioUrl(dialogId, messageId, voice);
-    const separator = voice === null ? "?" : "&";
+  async downloadAudio(story: AudioTarget, voice: string) {
+    const url = audioUrl(story, voice);
     let response;
     try {
-      response = await this.fetchImpl(`${url}${separator}download=1`);
+      response = await this.fetchImpl(`${url}&download=1`);
     } catch {
       throw new AgentApiError("audio_failed");
     }

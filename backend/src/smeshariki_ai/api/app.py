@@ -26,6 +26,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from smeshariki_ai.admin import AdminReportsService, AdminStatsService
 from smeshariki_ai.agent import UserRequest
 from smeshariki_ai.api.admin import install_admin
+from smeshariki_ai.api.audio import audio_response, require_speech, speech_errors
 from smeshariki_ai.api.auth import (
     ACCESS_COOKIE,
     current_user,
@@ -72,12 +73,6 @@ from smeshariki_ai.dialogs import (
     ReportExistsError,
 )
 from smeshariki_ai.observability import RequestLogMiddleware, log_event
-from smeshariki_ai.speech.errors import (
-    SpeechTextTooLongError,
-    SpeechUnavailableError,
-    SpeechVoiceError,
-)
-from smeshariki_ai.speech.models import SpeechStatus
 from smeshariki_ai.speech.service import NarratorSpeechService
 from smeshariki_ai.stories.models import StoryNotFoundError, TurnDetails
 from smeshariki_ai.stories.store import StoryStore
@@ -139,7 +134,7 @@ def create_app(
     router = APIRouter(prefix="/api/v1", dependencies=[Depends(current_user)])
 
     if stories is not None:
-        router.include_router(story_routes(stories))
+        router.include_router(story_routes(stories, speech_service))
 
     @router.post(
         "/dialogs",
@@ -307,14 +302,10 @@ def create_app(
         message_id: DbIdPath,
         request: Request,
     ) -> JSONResponse:
-        if speech_service is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Voiceover is unavailable.",
-            )
+        speech = require_speech(speech_service)
         body = await _read_optional_body(request, AudioRequest)
-        with _dialog_errors():
-            await speech_service.request(
+        with _dialog_errors(), speech_errors():
+            await speech.request(
                 user.id,
                 dialog_id,
                 message_id,
@@ -330,46 +321,15 @@ def create_app(
         voice: str | None = None,
         download: bool = False,
     ) -> Response:
-        if speech_service is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Voiceover is unavailable.",
-            )
-        with _dialog_errors():
-            payload = await speech_service.get(
+        speech = require_speech(speech_service)
+        with _dialog_errors(), speech_errors():
+            payload = await speech.get(
                 user.id,
                 dialog_id,
                 message_id,
                 voice,
             )
-        if payload is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Message not found.",
-            )
-        record = payload.record
-        if record.object_key is None and record.status is SpeechStatus.PENDING:
-            return JSONResponse(
-                {"status": "pending"}, status_code=status.HTTP_202_ACCEPTED
-            )
-        if record.object_key is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Voiceover failed.",
-            )
-        disposition = "attachment" if download else "inline"
-        return Response(
-            content=payload.data,
-            media_type=record.mime_type,
-            headers={
-                "Cache-Control": "private, no-store",
-                "Content-Disposition": (
-                    f'{disposition}; filename="smeshariki-{message_id}-'
-                    f'{record.voice_id}.mp3"'
-                ),
-                "ETag": f'"{record.etag or record.text_hash[:16]}"',
-            },
-        )
+        return audio_response(payload, message_id, download)
 
     @router.put(
         "/dialogs/{dialog_id}/messages/{message_id}/feedback",
@@ -531,21 +491,6 @@ def _dialog_errors() -> Iterator[None]:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Dialog not found.",
-        ) from error
-    except SpeechTextTooLongError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Answer is too long for voiceover.",
-        ) from error
-    except SpeechVoiceError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unknown narrator voice.",
-        ) from error
-    except SpeechUnavailableError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Voiceover is unavailable.",
         ) from error
     except (
         AgentServiceUnavailableError,

@@ -410,7 +410,7 @@
 .sai-controls {
   grid-row: 2;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 182px));
+  grid-template-columns: minmax(0, 182px);
   align-items: center;
   gap: 8px;
 }
@@ -499,18 +499,11 @@
 .sai-send:disabled,
 .sai-chip:disabled,
 .sai-length-button:disabled,
-.sai-voice-picker:disabled,
 .sai-resume:disabled,
 .sai-composer textarea:disabled{cursor:not-allowed;opacity:.55}
 
-/* Действия с ответом и вывод озвучки */
-.sai-voice-line{
-  flex:0 1 100%;
-  min-width:0;
-  display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 6px;
-  margin-top:4px;
-}
-.sai-voice-button,.sai-voice-refresh,.sai-report{
+/* Жалоба на ответ */
+.sai-report{
   display:inline-flex;align-items:center;gap:6px;
   min-height:44px;min-width:0;
   padding:4px 8px;
@@ -520,48 +513,14 @@
   cursor:pointer;
   transition:color .15s,background .15s,opacity .15s;
 }
-.sai-voice-button,.sai-voice-refresh{color:var(--sai-ink)}
-.sai-voice-button{
-  --sai-speaker-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5 6 9H3v6h3l5 4V5ZM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12'/%3E%3C/svg%3E");
-  --sai-download-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'/%3E%3C/svg%3E");
-  --sai-action-icon:var(--sai-speaker-icon);
-}
-.sai-voice-button.is-download{--sai-action-icon:var(--sai-download-icon)}
 .sai-report{--sai-action-icon:var(--sai-flag-icon)}
 .sai-report[aria-expanded="true"]{color:#ffb3c4;background:#ff6db512}
-.sai-voice-button::before,.sai-report::before{
+.sai-report::before{
   content:"";
   width:16px;height:16px;flex:none;
   background:currentColor;
   -webkit-mask:var(--sai-action-icon) center/contain no-repeat;
   mask:var(--sai-action-icon) center/contain no-repeat;
-}
-.sai-voice-refresh{width:44px;justify-content:center;padding:0;font-size:16px}
-
-.sai-voice-button:disabled,.sai-voice-refresh:disabled{cursor:progress;opacity:.6}
-.sai-voice-state{
-  flex-basis:100%;
-  color:var(--sai-muted);
-  font:600 12px var(--play-body);
-}
-.sai-voice-state:empty{display:none}
-.sai-player{
-  flex:0 1 100%;min-width:0;
-  display:flex;align-items:center;gap:7px;
-  min-height:48px;padding:0 4px 0 2px;border-radius:12px;
-  border:1px solid var(--play-line);background:var(--play-surface);
-}
-.sai-player[hidden]{display:none}
-.sai-player-toggle{
-  flex:0 0 auto;width:44px;height:44px;padding:0;
-  border:0;border-radius:50%;
-  background:var(--sai-blue);color:#06121d;
-  font:700 11px/1 var(--play-body);
-  cursor:pointer;
-}
-.sai-player-time{flex:0 0 auto;color:#a9bfd3;font:600 10.5px var(--play-body)}
-.sai-player-progress{
-  flex:1;height:28px;min-width:40px;accent-color:var(--sai-blue);cursor:pointer;
 }
 
 @media (min-width: 821px) {
@@ -606,7 +565,7 @@
   .sai-option-label { display: none; }
   .sai-picker-value { padding-inline-start: 4px; }
   .sai-composer { padding: 10px; gap: 7px; grid-template-columns: minmax(0, 1fr) 44px; border-radius: 22px; }
-  .sai-controls { grid-template-columns: repeat(2, minmax(0, 128px)); gap: 6px; }
+  .sai-controls { grid-template-columns: minmax(0, 128px); gap: 6px; }
   .sai-picker { gap: 4px; min-height: 44px; padding-inline: 8px; font-size: .89rem; }
   .sai-send { width: 44px; height: 44px; }
   .sai-choice-panel button { padding-inline: 9px; font-size: .9rem; }
@@ -683,7 +642,7 @@
     background: #16364c;
     border-color: var(--topic);
   }
-  .sai-length-button:hover:not(:disabled), .sai-voice-picker:hover:not(:disabled) { background: #3b4266; }
+  .sai-length-button:hover:not(:disabled) { background: #3b4266; }
   .sai-choice-panel button:hover:not([aria-selected="true"]) { background: #454965; }
   .sai-send:hover:not(:disabled) { background: var(--play-accent-hover); }
   .sai-news-ok:hover:not(:disabled){background:#a5edd1}
@@ -694,9 +653,6 @@
   .sai-face:hover .sai-face-tip{opacity:1;visibility:visible}
   .sai-report-reason:hover:not(:disabled){border-color:var(--play-violet);color:#fff}
   .sai-report-cancel:hover:not(:disabled){color:#fff;border-color:var(--play-violet)}
-  .sai-voice-button:hover:not(:disabled),.sai-voice-refresh:hover:not(:disabled){
-    color:var(--sai-blue);background:var(--play-raised);
-  }
   .sai-report:hover:not(:disabled){color:#ffb3c4;background:#ff6db512}
 }
 

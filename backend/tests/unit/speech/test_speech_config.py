@@ -46,7 +46,7 @@ def test_speech_config_rejects_invalid_values(values: dict[str, object]) -> None
 
 def test_audio_record_reports_only_complete_audio_as_ready() -> None:
     ready = AudioRecord(
-        message_id=1,
+        source_id=1,
         voice_id="aidar",
         status=SpeechStatus.READY,
         text_hash="hash",
@@ -56,7 +56,7 @@ def test_audio_record_reports_only_complete_audio_as_ready() -> None:
         duration_ms=1000,
     )
     pending = AudioRecord(
-        message_id=2,
+        source_id=2,
         voice_id="aidar",
         status=SpeechStatus.PENDING,
         text_hash="hash",

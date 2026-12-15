@@ -1,11 +1,15 @@
+import asyncio
 import importlib
 import sys
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from litellm.types.utils import ModelResponseStream
 
+import smeshariki_ai.agent.providers.litellm as provider_module
 import smeshariki_ai.bootstrap as bootstrap_module
 import smeshariki_ai.config as config_module
 from smeshariki_ai.agent import (
@@ -13,6 +17,7 @@ from smeshariki_ai.agent import (
     FakeLLMProvider,
     LiteLLMProviderConfig,
     ToolCall,
+    UserRequest,
 )
 from smeshariki_ai.application import AgentService
 from smeshariki_ai.auth import (
@@ -135,7 +140,10 @@ def test_bootstrap_passes_exact_component_configs(
     service = build_agent_service(config)
 
     assert isinstance(service, AgentService)
-    assert received_configs == [config.llm]
+    assert received_configs == [
+        config.llm,
+        config.llm.model_copy(update={"temperature": 0, "thinking": False}),
+    ]
     assert received_configs[0] is config.llm
     assert received_agent_arguments[0]["config"] is config.agent
     assert received_agent_arguments[0]["llm_provider"] is provider
@@ -337,3 +345,76 @@ def test_create_application_accepts_explicit_auth_service(
     assert isinstance(
         story_canon_reader(app.state.agent_service), InMemoryKnowledgeStore
     )
+
+
+async def test_concurrent_dialogs_route_once_before_knowledge_lookup(
+    monkeypatch,
+):
+    calls = []
+    ready = asyncio.Event()
+
+    async def completion(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 2:
+            ready.set()
+        await ready.wait()
+
+        async def chunks():
+            if not kwargs.get("tools"):
+                delta = {"content": "assistant"}
+            elif kwargs["messages"][-1]["role"] == "tool":
+                delta = {"content": "Короткий ответ"}
+            else:
+                delta = {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call-1",
+                            "type": "function",
+                            "function": {
+                                "name": "lookup_knowledge",
+                                "arguments": '{"name":"Тест"}',
+                            },
+                        }
+                    ]
+                }
+            yield ModelResponseStream(choices=[{"delta": delta}])
+
+        return chunks()
+
+    monkeypatch.setattr(provider_module.litellm_sdk, "acompletion", completion)
+    config = make_config()
+    history = InMemoryHistoryStore()
+    service = build_agent_service(config, history_store=history)
+    owner = uuid4()
+    dialogs = [await service.start_dialog(owner) for _ in range(2)]
+    try:
+        async with asyncio.timeout(4):
+            for i, dialog in enumerate(dialogs):
+                await service.submit(
+                    owner,
+                    dialog,
+                    UserRequest(content=f"Вопрос {i}", reading_minutes=10),
+                )
+            for dialog in dialogs:
+                while not (messages := await history.get(owner, dialog)):
+                    await asyncio.sleep(0.01)
+                assert messages[-1].content == "Короткий ответ"
+    finally:
+        await service.shutdown()
+
+    assert [call["temperature"] for call in calls] == [0, 0] + [
+        config.llm.temperature
+    ] * 4
+    assert all("tools" not in call for call in calls[:2])
+    assert all(
+        "story_action" not in {tool["function"]["name"] for tool in call["tools"]}
+        for call in calls[2:]
+    )
+    assert all(call["model"] == config.llm.model for call in calls)
+    assert all(len(call["messages"]) == 2 for call in calls[:2])
+    assert {call["messages"][-1]["content"] for call in calls[:2]} == {
+        "Вопрос 0",
+        "Вопрос 1",
+    }
+    assert all("max_tokens" not in call for call in calls[2:])

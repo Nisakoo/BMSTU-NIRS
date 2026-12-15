@@ -40,6 +40,7 @@ flowchart LR
     LogConfig[LoggingConfig]
     Agent[Agent]
     Provider[LiteLLMProvider]
+    Router[SkillRouter]
     Logging[EventFormatter and request context]
 
     Environment --> Loader
@@ -54,15 +55,16 @@ flowchart LR
     Bootstrap --> LLMConfig
     AgentConfig --> Agent
     LLMConfig --> Provider
+    LLMConfig -->|копия с температурой 0| Router
     LogConfig --> Logging
 ```
 
-ASGI-entrypoint выполняет `create_application(load_config())`: один раз
-собирает environment-настройки и версионируемый системный промпт, после чего
-передаёт готовый корень в composition root. `bootstrap.py` не имеет
-собственного loader и не подставляет defaults при отсутствии config. `Agent`
-получает тот же экземпляр `config.agent`, а `LiteLLMProvider` — тот же экземпляр
-`config.llm`. Логирование настраивается через `config.logging`.
+При старте `create_application(load_config())` передаёт агенту
+`config.agent`, а основному провайдеру и RAG — настройки `config.llm`.
+Для роутера bootstrap создаёт второй адаптер с копией тех же настроек,
+температурой 0 и выключенным thinking. Оба используют одну модель и одно
+подключение. `LLM_TEMPERATURE` и `LLM_THINKING` управляют основной
+генерацией. Логирование настраивается через `config.logging`.
 
 Внутренние пакеты `agent`, `agent.providers`, `application`, `api` и `dialogs`
 не импортируют корневой `Config` и не читают environment. Поэтому их можно
@@ -74,13 +76,11 @@ ASGI-entrypoint выполняет `create_application(load_config())`: один
 `Mapping[str, str]` полностью заменяет этот источник; это позволяет
 детерминированно проверять загрузку без изменения process environment.
 
-Системный промпт не является environment-настройкой. Его production-версия
-хранится в
-[`agent/prompts/system.md`](../backend/src/smeshariki_ai/agent/prompts/system.md),
-читается через `importlib.resources` независимо от текущей рабочей директории и
-передаётся в `AgentConfig.system_prompt`. Пустой, отсутствующий или нечитаемый
-resource завершает старт контролируемой ошибкой. Промпт не переопределяется
-через environment: единственный источник — этот resource.
+`load_config` читает [базовый шаблон](../backend/src/smeshariki_ai/agent/prompts/system.md)
+через `importlib.resources` в `AgentConfig.system_prompt`. При создании
+агента [Prompt Builder](./agent.md) загружает тексты навыков из того же
+пакета и готовит три варианта шаблона. Пустой, отсутствующий или нечитаемый
+ресурс останавливает запуск. Переопределения через окружение нет.
 
 | Переменная | Подконфиг и поле | Обязательность / default |
 | --- | --- | --- |
@@ -139,8 +139,7 @@ backend. Python-код не читает `.env` как файл и не испо
 ## Владение и валидация
 
 - `AgentConfig` принадлежит пакету [`agent`](./agent.md) и определяет только
-  настройки runtime агента. Текст production-промпта принадлежит тому же
-  пакету, но загружается внешним config loader до создания runtime.
+  настройки runtime агента. Базовый шаблон загружается до создания runtime.
 - `LiteLLMProviderConfig` принадлежит `agent.providers` и определяет только
   настройки адаптера LiteLLM, включая температуру и режим thinking.
 - `LoggingConfig` принадлежит модулю `observability`; формат и поля описаны

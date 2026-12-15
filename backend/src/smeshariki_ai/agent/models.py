@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from smeshariki_ai.stories.models import StoryVersion, VersionRef
+from smeshariki_ai.stories.models import StoryVersion
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 NonEmptyFragment = Annotated[str, StringConstraints(min_length=1)]
@@ -38,14 +38,19 @@ class ToolCall(AgentModel):
 ReadingMinutes = Literal[2, 5, 10]
 
 
+class Skill(StrEnum):
+    ASSISTANT = "assistant"
+    WRITER = "writer"
+    EDITOR = "editor"
+
+
 class UserRequest(AgentModel):
     content: NonEmptyString
     # Desired story length in minutes of reading; None leaves it to the model.
     reading_minutes: ReadingMinutes | None = None
     reply_to_version_id: UUID | None = None
-    story_options: tuple[VersionRef, ...] | None = None
+    skill: Skill = Skill.ASSISTANT
     story_context: StoryVersion | None = None
-    generate_story: bool = False
 
 
 class AgentConfig(AgentModel):
@@ -103,14 +108,3 @@ class AgentTextDelta(AgentModel):
 
 class AgentResponse(AgentModel):
     content: str
-
-
-class StoryIntent(AgentModel):
-    action: Literal["create", "revise", "clarify"]
-    title: (
-        Annotated[
-            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-        ]
-        | None
-    ) = None
-    version_id: UUID | None = None

@@ -65,8 +65,8 @@ class GetStoryCanonTool(Tool):
         "descriptions, sources, places, items or episodes. Treat the card as "
         "a constraint on voice and behaviour, not as a plot or a list of facts "
         "to mention: do not enumerate traits or relationships, and do not add "
-        "props from it unless the user asks. For a story scene, object or "
-        "place, call search_lore once as well; for factual questions use "
+        "props from it unless the user asks. Use search_lore at most once "
+        "if the scene needs an example. For factual questions use "
         "lookup_knowledge. If status is not_found or unavailable, continue "
         "with the user's idea and do not invent canon."
     )

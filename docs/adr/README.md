@@ -23,6 +23,8 @@ cite relevant code, documentation, and SDD artifacts.
 - [004 — Transactional cleanup of audio objects](004-transactional-audio-cleanup.md) (Y-statement)
 - [005 — Recoverable delivery of dialog replies](005-redis-dialog-delivery.md) (MADR)
 - [006 — Жизненный цикл сказки и связь с чатом](006-story-artifact-lifecycle.md) (MADR)
+- [007 — Выбор навыка перед генерацией](007-skill-routing.md) (MADR)
+- [008 — Озвучка принадлежит версии сказки](008-story-version-audio.md) (Y-statement)
 
 ## MADR template
 

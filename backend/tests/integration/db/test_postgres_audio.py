@@ -19,6 +19,7 @@ from smeshariki_ai.db import (
 )
 from smeshariki_ai.db.audio import PostgresAudioCleanupQueue
 from smeshariki_ai.db.migrate import upgrade
+from smeshariki_ai.db.stories import PostgresStoryStore
 from smeshariki_ai.speech import AudioArtifact, SpeechStatus
 from smeshariki_ai.speech.cleanup import AudioObjectCleanup
 from smeshariki_ai.speech.config import SpeechConfig
@@ -27,6 +28,7 @@ from smeshariki_ai.speech.fake import FakeAudioEncoder, FakeSpeechProvider
 from smeshariki_ai.speech.memory_objects import InMemoryAudioObjectStore
 from smeshariki_ai.speech.objects import ObjectInfo
 from smeshariki_ai.speech.service import NarratorSpeechService
+from smeshariki_ai.stories.models import StoryDraft
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -283,3 +285,68 @@ async def test_legacy_audio_bytes_can_be_backfilled(engine: AsyncEngine) -> None
     assert record is not None
     assert record.object_key == "legacy.mp3"
     assert record.audio_data is None
+
+
+async def test_version_audio_survives_dialog_but_is_deleted_with_story(
+    engine: AsyncEngine,
+) -> None:
+    owner = await add_user(engine, "reader")
+    history = PostgresHistoryStore(engine)
+    dialog = await history.create(owner)
+    stories = PostgresStoryStore(engine)
+    audio = PostgresMessageAudioStore(engine)
+    queue = PostgresAudioCleanupQueue(engine)
+    base = None
+    ids = []
+    for voice in ("aidar", "xenia"):
+        saved = await stories.save_turn(
+            owner,
+            dialog,
+            "Запрос",
+            "Сказка готова.",
+            draft=StoryDraft(
+                title="Звезда",
+                text="Однажды…",
+                base_version_id=base,
+            ),
+        )
+        assert saved and saved[1].artifact
+        ref = saved[1].artifact
+        base = ref.version_id
+        ids.append(base)
+        await audio.start(base, voice, text_hash="hash", voice_version="v1")
+        await audio.complete(
+            base,
+            voice,
+            text_hash="hash",
+            voice_version="v1",
+            artifact=AudioArtifact(data=b"mp3", duration_ms=10),
+            object_key=f"{voice}.mp3",
+            size_bytes=3,
+            etag="etag",
+        )
+    await history.delete(owner, dialog)
+    async with engine.connect() as connection:
+        await connection.execute(
+            text("DELETE FROM stories WHERE id = :id"), {"id": ref.story_id}
+        )
+        await connection.rollback()
+    assert await queue.due(10) == ()
+    assert await audio.ready_voices(ids) == {ids[0]: {"aidar"}, ids[1]: {"xenia"}}
+    await audio.start(base, "aidar", text_hash="h", voice_version="v1")
+    await stories.delete(owner, ref.story_id)
+    assert await audio.ready_voices(ids) == {}
+    assert set(await queue.due(10)) == {"aidar.mp3", "xenia.mp3"}
+    assert (
+        await audio.complete(
+            base,
+            "aidar",
+            text_hash="h",
+            voice_version="v1",
+            artifact=AudioArtifact(data=b"mp3", duration_ms=10),
+            object_key="late.mp3",
+            size_bytes=3,
+            etag="etag",
+        )
+        is None
+    )

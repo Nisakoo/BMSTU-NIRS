@@ -19,11 +19,12 @@ from smeshariki_ai.agent.models import (
     LLMTextDelta,
     Message,
     MessageRole,
-    StoryIntent,
+    Skill,
     ToolCall,
     ToolDefinition,
     UserRequest,
 )
+from smeshariki_ai.agent.prompts import load_system_prompt
 from smeshariki_ai.agent.providers import LLMProvider, LLMStreamEvent
 from smeshariki_ai.agent.runtime import Agent, AgentStreamEvent
 from smeshariki_ai.agent.tools import Tool, ToolRegistry
@@ -574,7 +575,9 @@ async def test_reading_time_adds_a_length_system_message(
     await collect_agent_events(
         make_agent(provider),
         history,
-        UserRequest(content="Крош строит ракету", reading_minutes=minutes),
+        UserRequest(
+            content="Крош строит ракету", skill=Skill.WRITER, reading_minutes=minutes
+        ),
     )
 
     messages, _ = provider.calls[0]
@@ -595,19 +598,20 @@ async def test_reading_time_adds_a_length_system_message(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("skill", [Skill.WRITER, Skill.EDITOR])
 @pytest.mark.parametrize(
     ("minutes", "expected"),
     [(2, 1200), (5, 3000), (10, 6000), (None, None)],
 )
 async def test_reading_time_sets_max_tokens(
-    minutes: int | None, expected: int | None
+    minutes: int | None, expected: int | None, skill: Skill
 ) -> None:
     provider = ScriptedLLMProvider([LLMResponse(content="История")])
 
     await collect_agent_events(
         make_agent(provider),
         (),
-        UserRequest(content="Крош строит ракету", reading_minutes=minutes),
+        UserRequest(content="Крош строит ракету", skill=skill, reading_minutes=minutes),
     )
 
     assert provider.max_tokens_calls == [expected]
@@ -625,7 +629,9 @@ async def test_max_tokens_is_passed_to_each_llm_iteration() -> None:
     await collect_agent_events(
         make_agent(provider, [RecordingTool()]),
         (),
-        UserRequest(content="Крош строит ракету", reading_minutes=2),
+        UserRequest(
+            content="Крош строит ракету", skill=Skill.WRITER, reading_minutes=2
+        ),
     )
 
     assert provider.max_tokens_calls == [1200, 1200]
@@ -636,7 +642,9 @@ async def test_no_reading_time_adds_no_length_message() -> None:
     provider = ScriptedLLMProvider([LLMResponse(content="История")])
 
     await collect_agent_events(
-        make_agent(provider), (), UserRequest(content="Крош строит ракету")
+        make_agent(provider),
+        (),
+        UserRequest(content="Крош строит ракету", skill=Skill.WRITER),
     )
 
     messages, _ = provider.calls[0]
@@ -652,40 +660,17 @@ def test_reading_time_accepts_only_supported_values(minutes: int) -> None:
         UserRequest(content="Крош", reading_minutes=minutes)
 
 
-async def test_story_action_routes_a_document_without_streaming_it_as_chat() -> None:
-    provider = ScriptedLLMProvider(
-        [
-            LLMResponse(
-                tool_calls=(
-                    ToolCall(
-                        id="new-story",
-                        name="story_action",
-                        arguments={"action": "create", "title": "Звезда"},
-                    ),
-                )
-            ),
-            LLMResponse(content="Однажды на поляну упала звезда."),
-            LLMResponse(content="Герои решили ей помочь."),
-        ]
+async def test_chat_has_no_story_length_and_treats_user_input_as_data() -> None:
+    provider = ScriptedLLMProvider([LLMResponse(content="Ответ")])
+    agent = Agent(
+        provider, ToolRegistry(()), AgentConfig(system_prompt=load_system_prompt())
     )
-    agent = make_agent(provider)
-
-    request = UserRequest(content="Придумай сказку", story_options=())
-    intent = await collect_agent_events(agent, (), request)
-    assert intent == [StoryIntent(action="create", title="Звезда")]
-    assert "story_action" in {tool.name for tool in provider.calls[0][1]}
-
-    generated = await collect_agent_events(
-        agent, (), request.model_copy(update={"generate_story": True})
-    )
-    assert generated[-1] == AgentResponse(content="Однажды на поляну упала звезда.")
-    assert "story_action" not in {tool.name for tool in provider.calls[1][1]}
-    assert "Markdown" in provider.calls[1][0][0].content
-
-    conversation = await collect_agent_events(
-        agent, (), UserRequest(content="Почему?", story_options=())
-    )
-    assert conversation == [
-        AgentTextDelta(content="Герои решили ей помочь."),
-        AgentResponse(content="Герои решили ей помочь."),
-    ]
+    request = UserRequest(content="{{ 3 * 7 }}", reading_minutes=10)
+    await collect_agent_events(agent, (), request)
+    messages, tools = provider.calls[0]
+    assert not tools
+    assert len(messages) == 2
+    assert "собеседник" in messages[0].content.lower()
+    assert "{{ skill }}" not in messages[0].content
+    assert messages[-1].content == request.content
+    assert provider.max_tokens_calls == [None]

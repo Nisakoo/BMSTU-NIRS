@@ -3,7 +3,9 @@ from pathlib import Path
 import pytest
 
 import smeshariki_ai.agent.prompts as prompts_module
+from smeshariki_ai.agent.models import Skill
 from smeshariki_ai.agent.prompts import (
+    PromptBuilder,
     SystemPromptResourceError,
     load_system_prompt,
 )
@@ -68,3 +70,24 @@ def test_load_system_prompt_hides_resource_read_error(
         load_system_prompt()
 
     assert "private filesystem details" not in str(exc_info.value)
+
+
+def test_builder_inserts_only_one_skill_from_the_package(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    template = load_system_prompt()
+    builder = PromptBuilder(template)
+    assert template.count("{{ skill }}") == 1
+    for skill in Skill:
+        prompt = builder.build(skill)
+        assert "{{ skill }}" not in prompt
+        for option in Skill:
+            text = (
+                prompts_module.resources.files(prompts_module)
+                .joinpath(f"{option.value}.md")
+                .read_text(encoding="utf-8")
+                .strip()
+            )
+            assert prompt.count(text) == int(option is skill)
+
+    with pytest.raises(ValueError):
+        builder.build("../outside")

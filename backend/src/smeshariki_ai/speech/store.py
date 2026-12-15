@@ -1,25 +1,27 @@
 from abc import ABC, abstractmethod
 from collections.abc import Collection
 
-from smeshariki_ai.speech.models import AudioArtifact, AudioRecord
+from smeshariki_ai.speech.models import AudioArtifact, AudioRecord, AudioSourceId
 
 
-class MessageAudioStore(ABC):
-    """Voiceover metadata keyed by assistant message and narrator voice."""
+class AudioStore(ABC):
+    """Voiceover metadata keyed by source and narrator voice."""
 
     @abstractmethod
-    async def get(self, message_id: int, voice_id: str) -> AudioRecord | None: ...
+    async def get(
+        self, source_id: AudioSourceId, voice_id: str
+    ) -> AudioRecord | None: ...
 
     @abstractmethod
     async def ready_voices(
-        self, message_ids: Collection[int]
-    ) -> dict[int, frozenset[str]]:
-        """Return voices with an existing Ceph object for each message."""
+        self, source_ids: Collection[AudioSourceId]
+    ) -> dict[AudioSourceId, frozenset[str]]:
+        """Return voices with an existing Ceph object for each source."""
 
     @abstractmethod
     async def start(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
@@ -30,7 +32,7 @@ class MessageAudioStore(ABC):
     @abstractmethod
     async def complete(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
@@ -44,7 +46,7 @@ class MessageAudioStore(ABC):
     @abstractmethod
     async def fail(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
@@ -62,7 +64,7 @@ class MessageAudioStore(ABC):
     @abstractmethod
     async def clear_legacy_audio(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         object_key: str,
@@ -70,3 +72,6 @@ class MessageAudioStore(ABC):
         etag: str,
     ) -> bool:
         """Return whether the legacy row was updated to point to the Ceph object."""
+
+
+MessageAudioStore = AudioStore

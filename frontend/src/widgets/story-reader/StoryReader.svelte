@@ -8,12 +8,14 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import type { StoryRef, StoryVersion } from "../../entities/dialog";
+  import { Voiceover, type VoiceRequests } from "../../features/voiceover";
   import StoryText from "./StoryText.svelte";
   import { estimateReadingMinutes } from "./reading-time";
   import "./story-reader.css";
 
   let {
     story,
+    audio,
     minutes,
     pinnedVersionId,
     load,
@@ -22,6 +24,7 @@
     onclose,
   }: {
     story: StoryRef;
+    audio: VoiceRequests;
     minutes: number | undefined;
     pinnedVersionId?: string | null;
     load: (story: StoryRef) => Promise<StoryVersion>;
@@ -179,4 +182,9 @@
       </div>
     </article>
   </div>
+  {#if version}
+    {#key version.versionId}
+      <Voiceover story={version} api={audio} />
+    {/key}
+  {/if}
 </dialog>

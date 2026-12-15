@@ -2,21 +2,21 @@
 
 [← Глобальный каталог](./README.md)
 
-Озвучка — локальная post-processing-функция backend. Она не участвует в
-agent loop и не меняет текст истории. Пользователь выбирает голос в чате,
-нажимает «Озвучить» у завершённого ответа, backend синтезирует MP3 и кладёт
-его в Ceph. Метаданные генерации остаются в PostgreSQL.
+Внизу читалки пользователь выбирает голос и нажимает «Озвучить».
+Сервер берёт сохранённый текст открытой [версии сказки](./stories.md) без
+отдельного заголовка. Короткая реплика агента остаётся в чате. Синтез
+работает отдельно от генерации текста и не меняет сказку.
 
 ## Границы
 
 - Синтез выполняется локально на CPU моделью Silero TTS v5 (`v5_ru`).
-- API озвучки поддерживает встроенные голоса `aidar`, `baya`, `kseniya`, `xenia`, `eugene`. В чате доступны Айдар (`aidar`) и Ксения (`xenia`).
+- API озвучки поддерживает встроенные голоса `aidar`, `baya`, `kseniya`, `xenia`, `eugene`. В читалке доступны Айдар (`aidar`) и Ксения (`xenia`).
 - Выбор голоса хранится только во frontend в `localStorage`.
 - Внешние TTS-сервисы не используются; модель не скачивается во время
   выполнения запроса.
-- Озвучивается только сохранённый ответ ассистента в диалоге пользователя.
+- Текст берётся с сервера после проверки доступа к сказке и версии. При подготовке к чтению убираются маркеры Markdown.
 - MP3 хранится в приватном Ceph bucket; прямой публичный URL не выдаётся.
-- Готовая запись отдаётся авторизованному владельцу диалога.
+- Готовая запись отдаётся владельцу сказки. Удаление исходного диалога сохраняет озвучку сказки.
 
 ## Где находится реализация
 
@@ -35,10 +35,11 @@ agent loop и не меняет текст истории. Пользовате�
 - [`speech/store.py`](../backend/src/smeshariki_ai/speech/store.py) и
   [`db/audio.py`](../backend/src/smeshariki_ai/db/audio.py) — контракт и
   PostgreSQL-хранилище метаданных;
-- [`api/app.py`](../backend/src/smeshariki_ai/api/app.py) — HTTP-ручки;
+- [Маршруты версий](../backend/src/smeshariki_ai/api/stories.py) и [выдача MP3](../backend/src/smeshariki_ai/api/audio.py).
+- [Маршруты сообщений](../backend/src/smeshariki_ai/api/app.py) остаются для совместимости.
 - [`docker/fetch-silero.sh`](../docker/fetch-silero.sh) — загрузка модели;
-- [Страница чата](../frontend/src/pages/chat/) хранит выбор голоса.
-- [Модуль озвучки](../frontend/src/features/voiceover/) управляет плеером, опросом готовности и скачиванием MP3.
+- [Читалка](../frontend/src/widgets/story-reader/) показывает управление озвучкой из чата, библиотеки и с полки.
+- [Модуль озвучки](../frontend/src/features/voiceover/) хранит выбор голоса и управляет плеером, опросом готовности и скачиванием MP3.
 
 ## Поток
 
@@ -49,12 +50,13 @@ sequenceDiagram
     participant Speech as NarratorSpeechService
     participant Provider as SileroSpeechProvider
     participant Ceph
-    participant DB as message_audio
+    participant DB as story_version_audio
     participant Cleanup as Обработчик очереди удаления
 
-    Browser->>API: POST /messages/{id}/audio {"voice":"aidar"}
-    API->>Speech: request(user, dialog, message, voice)
-    Speech->>DB: start(message, voice, text_hash, voice_version)
+    Browser->>API: POST /stories/{story}/versions/{version}/audio {"voice":"aidar"}
+    API->>DB: Проверить владельца и прочитать версию
+    API->>Speech: request_story(version, voice)
+    Speech->>DB: start(version, voice, text_hash, voice_version)
     API-->>Browser: 202 {"status":"pending"}
     Speech->>Provider: synthesize chunks
     Provider-->>Speech: WAV chunks
@@ -63,12 +65,12 @@ sequenceDiagram
     Speech->>DB: complete(object_key, size, etag)
     Speech->>DB: поставить прежний объект в очередь удаления
     Cleanup->>Ceph: удалить прежний объект
-    Browser->>API: GET /messages/{id}/audio?voice=aidar
+    Browser->>API: GET /stories/{story}/versions/{version}/audio?voice=aidar
     API->>Ceph: GET object
     API-->>Browser: 200 audio/mpeg
 ```
 
-Каждый `POST` запускает новую генерацию, даже если готовая запись уже есть.
+Повторный `POST` обновляет готовую запись. Параллельные запросы одной пары версии и голоса используют общий активный синтез.
 Старый MP3 остаётся доступным до успешного завершения новой генерации. Если
 новая генерация завершилась ошибкой, старый объект и метаданные не меняются.
 
@@ -77,6 +79,27 @@ sequenceDiagram
 отменяются при shutdown.
 
 ## Контракт API
+
+Читалка работает с `/api/v1/stories/{story_id}/versions/{version_id}/audio`.
+Доступ проверяется при каждом запросе, включая скачивание. Неизвестная версия,
+чужая сказка и несовпадающая пара идентификаторов дают одинаковый `404`.
+
+| Запрос | Результат |
+| --- | --- |
+| `POST` с `{"voice":"aidar"}` | `202 {"status":"pending"}` |
+| `GET ?voice=aidar` | `200 audio/mpeg` при наличии MP3, `202` во время первого синтеза, `404` при отсутствии записи |
+| `GET ?voice=aidar&poll=1` | Опрос после запуска. При повторном синтезе возвращает `202` до завершения и `503` при сбое, даже если для прослушивания доступен старый MP3. |
+| `GET ?voice=aidar&download=1` | Загрузка файла `smeshariki-<version_id>-aidar.mp3` |
+
+При чтении версии поле `audio_voices` содержит голоса с готовым MP3.
+Если чтение метаданных аудио недоступно, список пуст и текст можно читать.
+Превышение лимита текста и неверный голос дают `422`. Если озвучка выключена
+или хранилище недоступно, аудиозапрос возвращает `503`.
+
+### Существующий API сообщений
+
+Чат больше не показывает элементы управления звуком. Сохранённые озвучки ответов
+остаются привязанными к сообщениям. API сообщений читает текст ответа.
 
 | Запрос | Ответ |
 | --- | --- |
@@ -90,7 +113,14 @@ sequenceDiagram
 
 ## Хранение
 
-MP3 хранится в Ceph по ключу:
+Миграция `0023` добавляет `story_version_audio` с первичным ключом
+`(version_id, voice_id)` и ссылкой на `story_versions.id`. У каждой версии
+свои метаданные и файлы. Ключ в Ceph имеет вид
+`smeshariki-audio/stories/{story_id}/{version_id}/{voice_id}/{generation_id}.mp3`.
+При удалении сказки триггер ставит объекты всех её версий в очередь очистки
+в той же транзакции. При откате сохраняются и метаданные, и MP3.
+
+Для записей сообщений в Ceph используется прежний ключ.
 
 ```text
 smeshariki-audio/{dialog_id}/{message_id}/{voice_id}/{generation_id}.mp3
@@ -120,7 +150,7 @@ smeshariki-audio/{dialog_id}/{message_id}/{voice_id}/{generation_id}.mp3
 | `SPEECH_VOICE` | `baya` | Голос, если клиент не передал `voice` |
 | `SPEECH_SPEED` | `1.0` | Скорость речи, `0.5…2.0` |
 | `SPEECH_MAX_CONCURRENCY` | `1` | Одновременных CPU-синтезов |
-| `SPEECH_MAX_TEXT_CHARS` | `20000` | Максимальная длина ответа |
+| `SPEECH_MAX_TEXT_CHARS` | `20000` | Максимальная длина текста для синтеза |
 | `SPEECH_MODEL_PATH` | `/models/silero/v5_ru.pt` | Путь к модели |
 | `CEPH_S3_ENDPOINT` | `http://ceph-rgw:7480` | S3 endpoint Ceph RGW |
 | `CEPH_S3_BUCKET` | `smeshariki-audio` | Приватный bucket |
@@ -141,11 +171,15 @@ Ceph RGW и дождётся его готовности. При запуске 
 
 - Выбор хранится в `localStorage` под ключом `smeshariki.voice`.
 - Значение по умолчанию — `aidar`. Устаревший или неизвестный выбор при загрузке заменяется на `aidar`.
-- Контрол показывает название голоса и стрелку вниз; отдельной подписи
-  «Голос» нет.
+- Кнопка с именем рассказчика открывает список вверх.
 - В меню доступны Айдар и Ксения, текущий голос отмечен галочкой.
-- Выбор действует на все сообщения и диалоги в браузере и не меняет
+- Выбор действует на все сказки в браузере и не меняет
   `SPEECH_VOICE` на backend.
+
+Панель остаётся внизу читалки. При первом и повторном синтезе над ней
+отображается «Готовим озвучку…». У готовой записи есть плеер с перемоткой,
+скачиванием и повторной генерацией.
+При закрытии читалки, смене версии или голоса старый плеер и опрос останавливаются.
 
 ## Ограничения
 
@@ -158,7 +192,8 @@ Ceph RGW и дождётся его готовности. При запуске 
 
 ## Связанные SDD-артефакты
 
-- [Предыдущая спецификация](../specs/changes/silero-narrator-tts/spec.md)
-- [Текущая спецификация](../specs/changes/voice-selection-ceph/spec.md)
-- [План](../specs/changes/voice-selection-ceph/plan.md)
-- [Результат проверки](../specs/changes/voice-selection-ceph/verification.md)
+- [Первоначальная спецификация](../specs/changes/silero-narrator-tts/spec.md)
+- [Выбор голоса и Ceph](../specs/changes/voice-selection-ceph/spec.md)
+- [Озвучка версии в читалке](../specs/changes/story-reader-audio/spec.md)
+- [План](../specs/changes/story-reader-audio/plan.md)
+- [Результат проверки](../specs/changes/story-reader-audio/verification.md)

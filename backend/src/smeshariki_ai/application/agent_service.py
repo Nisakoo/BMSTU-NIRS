@@ -10,9 +10,10 @@ from smeshariki_ai.agent import (
     AgentTextDelta,
     Message,
     MessageRole,
+    Skill,
+    SkillRouter,
     UserRequest,
 )
-from smeshariki_ai.agent.models import StoryIntent
 from smeshariki_ai.application.errors import (
     AgentServiceUnavailableError,
     DialogEventStoreUnavailableError,
@@ -57,8 +58,11 @@ class AgentService:
         history_store: HistoryStore,
         event_broker: DialogEventBroker,
         stories: StoryStore | None = None,
+        *,
+        router: SkillRouter | None = None,
     ) -> None:
         self._agent = agent
+        self._router = router
         self._stories = stories
         self._story_generation = (
             StoryGeneration(agent, stories) if stories is not None else None
@@ -337,29 +341,28 @@ class AgentService:
                 DialogEvent(type=DialogEventType.MESSAGE_START, run_id=run_id),
             )
             history = await self._history_store.get(user_id, dialog_id)
-            delta_index = 0
-            generation = self._story_generation
-            if generation is not None:
-                request = await generation.context(user_id, dialog_id, request)
-
-            result: (
-                AgentResponse
-                | StoryIntent
-                | StoryDraft
-                | ClarificationDraft
-                | str
-                | None
-            ) = None
             if resolves is not None:
-                assert generation is not None and request.story_context is not None
-                result = await generation.generate(
-                    history,
-                    request,
-                    base=request.story_context,
-                    title=request.story_context.title,
-                )
+                skill = Skill.EDITOR
+            elif self._router is not None:
+                skill = await self._router.select(history, request.content)
             else:
-                async for event in self._agent.run(history, request):
+                skill = Skill.ASSISTANT
+            request = request.model_copy(update={"skill": skill})
+            generation = self._story_generation
+            prepared = (
+                await generation.context(user_id, dialog_id, request)
+                if generation is not None
+                else request
+            )
+
+            delta_index = 0
+            result: AgentResponse | StoryDraft | ClarificationDraft | str | None = None
+            if not isinstance(prepared, UserRequest):
+                result = prepared
+            elif skill is not Skill.ASSISTANT and generation is not None:
+                result = await generation.generate(history, prepared)
+            else:
+                async for event in self._agent.run(history, prepared):
                     if isinstance(event, AgentTextDelta):
                         if streaming:
                             delta_index += 1
@@ -374,19 +377,11 @@ class AgentService:
                             )
                     else:
                         result = event
-                if isinstance(result, StoryIntent):
-                    assert generation is not None
-                    result = await generation.interpret(
-                        user_id, dialog_id, history, request, result
-                    )
 
             if result is None:
                 raise RuntimeError("Agent stream ended without a response.")
             turn = None
-            if (
-                isinstance(result, (StoryDraft, ClarificationDraft))
-                or resolves is not None
-            ):
+            if isinstance(result, (StoryDraft, ClarificationDraft)):
                 assert self._stories is not None
                 reply = (
                     result.question

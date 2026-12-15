@@ -5,7 +5,7 @@ import time
 from collections.abc import Collection
 from uuid import UUID, uuid4
 
-from smeshariki_ai.dialogs import HistoryStore, StoredMessage
+from smeshariki_ai.dialogs import HistoryStore
 from smeshariki_ai.observability import log_event, utc_now
 from smeshariki_ai.speech.cleanup import AudioCleanupQueue, AudioObjectCleanup
 from smeshariki_ai.speech.config import SILERO_VOICES, SpeechConfig
@@ -26,11 +26,14 @@ from smeshariki_ai.speech.models import (
     AudioArtifact,
     AudioPayload,
     AudioRecord,
+    AudioSourceId,
+    SpeechStatus,
 )
 from smeshariki_ai.speech.normalize import NORMALIZATION_VERSION, split_for_speech
 from smeshariki_ai.speech.objects import AudioObjectStore
 from smeshariki_ai.speech.provider import SpeechProvider
-from smeshariki_ai.speech.store import MessageAudioStore
+from smeshariki_ai.speech.store import AudioStore
+from smeshariki_ai.stories.models import StoryVersion
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +44,7 @@ class NarratorSpeechService:
     def __init__(
         self,
         history_store: HistoryStore,
-        audio_store: MessageAudioStore,
+        audio_store: AudioStore,
         object_store: AudioObjectStore,
         provider: SpeechProvider,
         encoder: AudioEncoder,
@@ -64,8 +67,8 @@ class NarratorSpeechService:
         )
         self._cleanup_task: asyncio.Task[None] | None = None
         self._semaphore = asyncio.Semaphore(config.max_concurrency)
-        self._message_locks: dict[tuple[int, str], asyncio.Lock] = {}
-        self._tasks: dict[tuple[int, str], asyncio.Task[None]] = {}
+        self._source_locks: dict[tuple[AudioSourceId, str], asyncio.Lock] = {}
+        self._tasks: dict[tuple[AudioSourceId, str], asyncio.Task[None]] = {}
         self._state_lock = asyncio.Lock()
         self._closed = False
 
@@ -133,16 +136,29 @@ class NarratorSpeechService:
     ) -> AudioRecord:
         voice = self._voice(voice_id)
         message = await self._history_store.get_message(user_id, dialog_id, message_id)
-        if len(message.content) > self._config.max_text_chars:
+        return await self._request(message_id, dialog_id, message.content, voice)
+
+    async def request_story(
+        self, version: StoryVersion, voice_id: str | None = None
+    ) -> AudioRecord:
+        """Voice an authorized, immutable story version."""
+        return await self._request(
+            version.version_id, version.story_id, version.text, self._voice(voice_id)
+        )
+
+    async def _request(
+        self, source_id: AudioSourceId, parent_id: UUID, content: str, voice: str
+    ) -> AudioRecord:
+        if len(content) > self._config.max_text_chars:
             raise SpeechTextTooLongError("The answer is too long for voiceover.")
-        text_hash = _text_hash(message.content)
+        text_hash = _text_hash(content)
         voice_version = self.voice_version(voice)
 
-        key = (message_id, voice)
-        async with self._message_lock(key):
+        key = (source_id, voice)
+        async with self._source_lock(key):
             self._ensure_open()
             record = await self._audio_store.start(
-                message_id,
+                source_id,
                 voice,
                 text_hash=text_hash,
                 voice_version=voice_version,
@@ -151,14 +167,15 @@ class NarratorSpeechService:
             if task is None or task.done():
                 task = asyncio.create_task(
                     self._generate(
-                        message,
-                        dialog_id,
+                        source_id,
+                        parent_id,
+                        content,
                         voice,
                         text_hash,
                         voice_version,
                         record.object_key,
                     ),
-                    name=f"speech-message-{message_id}-{voice}",
+                    name=f"speech-{source_id}-{voice}",
                 )
                 self._tasks[key] = task
                 task.add_done_callback(
@@ -177,17 +194,33 @@ class NarratorSpeechService:
     ) -> AudioPayload | None:
         voice = self._voice(voice_id)
         await self._history_store.get_message(user_id, dialog_id, message_id)
-        record = await self._audio_store.get(message_id, voice)
+        return await self._get(message_id, voice)
+
+    async def get_story(
+        self, version: StoryVersion, voice_id: str | None = None, *, poll: bool = False
+    ) -> AudioPayload | None:
+        return await self._get(version.version_id, self._voice(voice_id), poll=poll)
+
+    async def _get(
+        self, source_id: AudioSourceId, voice: str, *, poll: bool = False
+    ) -> AudioPayload | None:
+        record = await self._audio_store.get(source_id, voice)
+        if poll and record is not None:
+            # Downloads and playback can still use the previous successful MP3.
+            if record.status is SpeechStatus.PENDING:
+                return AudioPayload(record, b"")
+            if record.error_code:
+                raise SpeechUnavailableError
         if record is None or record.object_key is None:
             return AudioPayload(record, b"") if record is not None else None
         data = await self._object_store.get(record.object_key)
         return AudioPayload(record, data)
 
     async def available_voices(
-        self, message_ids: Collection[int]
-    ) -> dict[int, frozenset[str]]:
+        self, source_ids: Collection[AudioSourceId]
+    ) -> dict[AudioSourceId, frozenset[str]]:
         try:
-            return await self._audio_store.ready_voices(message_ids)
+            return await self._audio_store.ready_voices(source_ids)
         except SpeechStoreUnavailableError:
             log_event(
                 logger,
@@ -200,8 +233,9 @@ class NarratorSpeechService:
 
     async def _generate(
         self,
-        message: StoredMessage,
-        dialog_id: UUID,
+        source_id: AudioSourceId,
+        parent_id: UUID,
+        content: str,
         voice: str,
         text_hash: str,
         voice_version: str,
@@ -209,20 +243,20 @@ class NarratorSpeechService:
     ) -> None:
         started_at = utc_now()
         started = time.monotonic()
-        message_id = message.id
-        new_object_key = self._object_key(dialog_id, message_id, voice, str(uuid4()))
+        log_ids = {"message_id": source_id} if isinstance(source_id, int) else {}
+        new_object_key = self._object_key(parent_id, source_id, voice, str(uuid4()))
         log_event(
             logger,
             logging.INFO,
             "speech.synthesis.started",
-            message_id=message_id,
-            char_count=len(message.content),
+            **log_ids,
+            char_count=len(content),
             outcome="started",
         )
         try:
             async with self._semaphore:
                 chunks = split_for_speech(
-                    message.content,
+                    content,
                     max_chars=min(self._config.max_text_chars, 800),
                 )
                 if not chunks:
@@ -247,7 +281,7 @@ class NarratorSpeechService:
                     content_type="audio/mpeg",
                 )
                 completed = await self._audio_store.complete(
-                    message_id,
+                    source_id,
                     voice,
                     text_hash=text_hash,
                     voice_version=voice_version,
@@ -261,8 +295,8 @@ class NarratorSpeechService:
                 logger,
                 logging.INFO,
                 "speech.synthesis.cancelled",
-                message_id=message_id,
-                char_count=len(message.content),
+                **log_ids,
+                char_count=len(content),
                 started_at=started_at,
                 duration_ms=round((time.monotonic() - started) * 1000, 3),
                 outcome="cancelled",
@@ -271,7 +305,7 @@ class NarratorSpeechService:
         except Exception as error:
             try:
                 await self._audio_store.fail(
-                    message_id,
+                    source_id,
                     voice,
                     text_hash=text_hash,
                     voice_version=voice_version,
@@ -283,8 +317,8 @@ class NarratorSpeechService:
                 logger,
                 logging.ERROR,
                 "speech.synthesis.failed",
-                message_id=message_id,
-                char_count=len(message.content),
+                **log_ids,
+                char_count=len(content),
                 started_at=started_at,
                 duration_ms=round((time.monotonic() - started) * 1000, 3),
                 outcome="failed",
@@ -304,8 +338,8 @@ class NarratorSpeechService:
             logger,
             logging.INFO,
             "speech.synthesis.completed",
-            message_id=message_id,
-            char_count=len(message.content),
+            **log_ids,
+            char_count=len(content),
             started_at=started_at,
             duration_ms=round((time.monotonic() - started) * 1000, 3),
             outcome="completed",
@@ -340,7 +374,7 @@ class NarratorSpeechService:
             return
         for record in legacy:
             key = self._object_key(
-                0, record.message_id, record.voice_id, f"legacy-{uuid4()}"
+                0, record.source_id, record.voice_id, f"legacy-{uuid4()}"
             )
             try:
                 data = record.audio_data
@@ -352,7 +386,7 @@ class NarratorSpeechService:
                     content_type=record.mime_type or "audio/mpeg",
                 )
                 saved = await self._audio_store.clear_legacy_audio(
-                    record.message_id,
+                    record.source_id,
                     record.voice_id,
                     object_key=key,
                     size_bytes=info.size,
@@ -365,7 +399,7 @@ class NarratorSpeechService:
                     logger,
                     logging.WARNING,
                     "speech.legacy.backfill_failed",
-                    message_id=record.message_id,
+                    message_id=record.source_id,
                     outcome="failed",
                 )
                 if isinstance(error, SpeechObjectStoreError):
@@ -379,24 +413,24 @@ class NarratorSpeechService:
 
     def _object_key(
         self,
-        dialog_id: UUID | int,
-        message_id: int,
+        parent_id: UUID | int,
+        source_id: AudioSourceId,
         voice: str,
         generation_id: str,
     ) -> str:
-        return (
-            f"{self._object_prefix}/{dialog_id}/{message_id}/{voice}/"
-            f"{generation_id}.mp3"
-        )
+        path = f"stories/{parent_id}" if isinstance(source_id, UUID) else str(parent_id)
+        return f"{self._object_prefix}/{path}/{source_id}/{voice}/{generation_id}.mp3"
 
-    def _message_lock(self, key: tuple[int, str]) -> asyncio.Lock:
-        lock = self._message_locks.get(key)
+    def _source_lock(self, key: tuple[AudioSourceId, str]) -> asyncio.Lock:
+        lock = self._source_locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
-            self._message_locks[key] = lock
+            self._source_locks[key] = lock
         return lock
 
-    def _task_done(self, key: tuple[int, str], task: asyncio.Task[None]) -> None:
+    def _task_done(
+        self, key: tuple[AudioSourceId, str], task: asyncio.Task[None]
+    ) -> None:
         if self._tasks.get(key) is task:
             self._tasks.pop(key, None)
         try:

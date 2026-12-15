@@ -1,22 +1,33 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
+from smeshariki_ai.api.audio import audio_response, require_speech, speech_errors
 from smeshariki_ai.api.auth import current_user
+from smeshariki_ai.api.schemas import AudioRequest
 from smeshariki_ai.auth import User
 from smeshariki_ai.dialogs import DialogStoreUnavailableError
+from smeshariki_ai.speech.service import NarratorSpeechService
 from smeshariki_ai.stories.models import (
     StoryNotFoundError,
     StorySummary,
-    StoryVersion,
     VersionRef,
+)
+from smeshariki_ai.stories.models import (
+    StoryVersion as StoredStoryVersion,
 )
 from smeshariki_ai.stories.store import StoryStore
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+@dataclass(frozen=True, slots=True)
+class StoryVersion(StoredStoryVersion):
+    audio_voices: tuple[str, ...] = ()
 
 
 @contextmanager
@@ -29,7 +40,9 @@ def story_errors() -> Iterator[None]:
         raise HTTPException(503, "Story service is unavailable.") from error
 
 
-def story_routes(store: StoryStore) -> APIRouter:
+def story_routes(
+    store: StoryStore, speech: NarratorSpeechService | None = None
+) -> APIRouter:
     router = APIRouter(prefix="/stories", dependencies=[Depends(current_user)])
 
     @router.get("")
@@ -49,7 +62,39 @@ def story_routes(store: StoryStore) -> APIRouter:
         user: CurrentUser, story_id: UUID, version_id: UUID
     ) -> StoryVersion:
         with story_errors():
-            return await store.version(user.id, story_id, version_id)
+            version = await store.version(user.id, story_id, version_id)
+        voices = await speech.available_voices([version_id]) if speech else {}
+        return StoryVersion(
+            **asdict(version), audio_voices=tuple(sorted(voices.get(version_id, ())))
+        )
+
+    @router.post("/{story_id}/versions/{version_id}/audio", status_code=202)
+    async def start_audio(
+        user: CurrentUser,
+        story_id: UUID,
+        version_id: UUID,
+        body: AudioRequest | None = None,
+    ) -> dict[str, str]:
+        with story_errors(), speech_errors():
+            version = await store.version(user.id, story_id, version_id)
+            await require_speech(speech).request_story(
+                version, body.voice if body else None
+            )
+        return {"status": "pending"}
+
+    @router.get("/{story_id}/versions/{version_id}/audio")
+    async def get_audio(
+        user: CurrentUser,
+        story_id: UUID,
+        version_id: UUID,
+        voice: str | None = None,
+        download: bool = False,
+        poll: bool = False,
+    ) -> Response:
+        with story_errors(), speech_errors():
+            version = await store.version(user.id, story_id, version_id)
+            payload = await require_speech(speech).get_story(version, voice, poll=poll)
+        return audio_response(payload, version_id, download)
 
     @router.delete("/{story_id}", status_code=204)
     async def delete_story(user: CurrentUser, story_id: UUID) -> Response:

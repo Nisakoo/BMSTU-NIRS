@@ -1,17 +1,27 @@
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
+from uuid import UUID
 
 from asyncpg import PostgresError
-from sqlalchemy import Row, case, delete, func, select, update
+from sqlalchemy import Column, Row, Table, case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from smeshariki_ai.db.tables import audio_object_deletions, message_audio
+from smeshariki_ai.db.tables import (
+    audio_object_deletions,
+    message_audio,
+    story_version_audio,
+)
 from smeshariki_ai.speech.errors import SpeechStoreUnavailableError
-from smeshariki_ai.speech.models import AudioArtifact, AudioRecord, SpeechStatus
-from smeshariki_ai.speech.store import MessageAudioStore
+from smeshariki_ai.speech.models import (
+    AudioArtifact,
+    AudioRecord,
+    AudioSourceId,
+    SpeechStatus,
+)
+from smeshariki_ai.speech.store import AudioStore
 
 
 @contextmanager
@@ -22,55 +32,65 @@ def _unavailable_on_failure() -> Iterator[None]:
         raise SpeechStoreUnavailableError from error
 
 
-class PostgresMessageAudioStore(MessageAudioStore):
+def _source(source_id: AudioSourceId) -> tuple[Table, Column]:
+    if isinstance(source_id, UUID):
+        return story_version_audio, story_version_audio.c.version_id
+    return message_audio, message_audio.c.message_id
+
+
+class PostgresAudioStore(AudioStore):
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def get(self, message_id: int, voice_id: str) -> AudioRecord | None:
+    async def get(self, source_id: AudioSourceId, voice_id: str) -> AudioRecord | None:
+        table, key = _source(source_id)
         with _unavailable_on_failure():
             async with self._engine.connect() as connection:
                 row = (
                     await connection.execute(
-                        select(message_audio).where(
-                            message_audio.c.message_id == message_id,
-                            message_audio.c.voice_id == voice_id,
+                        select(table).where(
+                            key == source_id,
+                            table.c.voice_id == voice_id,
                         )
                     )
                 ).first()
         return None if row is None else _record(row)
 
     async def ready_voices(
-        self, message_ids: Collection[int]
-    ) -> dict[int, frozenset[str]]:
-        ids = list(message_ids)
-        if not ids:
+        self, source_ids: Collection[AudioSourceId]
+    ) -> dict[AudioSourceId, frozenset[str]]:
+        result: dict[AudioSourceId, set[str]] = {}
+        if not source_ids:
             return {}
-        statement = select(message_audio.c.message_id, message_audio.c.voice_id).where(
-            message_audio.c.message_id.in_(ids),
-            message_audio.c.object_key.is_not(None),
-        )
         with _unavailable_on_failure():
             async with self._engine.connect() as connection:
-                rows = (await connection.execute(statement)).all()
-        result: dict[int, set[str]] = {}
-        for row in rows:
-            result.setdefault(row.message_id, set()).add(row.voice_id)
-        return {message_id: frozenset(voices) for message_id, voices in result.items()}
+                for kind in (int, UUID):
+                    ids = [key for key in source_ids if isinstance(key, kind)]
+                    if not ids:
+                        continue
+                    table, key = _source(ids[0])
+                    statement = select(key, table.c.voice_id).where(
+                        key.in_(ids), table.c.object_key.is_not(None)
+                    )
+                    for source_id, voice in await connection.execute(statement):
+                        result.setdefault(source_id, set()).add(voice)
+        return {key: frozenset(voices) for key, voices in result.items()}
 
     async def start(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
         voice_version: str,
     ) -> AudioRecord:
+        table, key = _source(source_id)
         with _unavailable_on_failure():
             async with self._engine.begin() as connection:
                 await connection.execute(
-                    pg_insert(message_audio)
+                    pg_insert(table)
                     .values(
-                        message_id=message_id,
+                        **{key.name: source_id},
                         voice_id=voice_id,
                         status=SpeechStatus.PENDING.value,
                         text_hash=text_hash,
@@ -78,22 +98,23 @@ class PostgresMessageAudioStore(MessageAudioStore):
                     )
                     .on_conflict_do_nothing(
                         index_elements=[
-                            message_audio.c.message_id,
-                            message_audio.c.voice_id,
+                            key,
+                            table.c.voice_id,
                         ]
                     )
                 )
                 row = (
                     await connection.execute(
-                        select(message_audio)
+                        select(table)
                         .where(
-                            message_audio.c.message_id == message_id,
-                            message_audio.c.voice_id == voice_id,
+                            key == source_id,
+                            table.c.voice_id == voice_id,
                         )
                         .with_for_update()
                     )
                 ).first()
-                assert row is not None
+                if row is None:
+                    raise SpeechStoreUnavailableError
                 current = _record(row)
                 if (
                     current.status is SpeechStatus.PENDING
@@ -103,10 +124,10 @@ class PostgresMessageAudioStore(MessageAudioStore):
                     return current
                 updated = (
                     await connection.execute(
-                        update(message_audio)
+                        update(table)
                         .where(
-                            message_audio.c.message_id == message_id,
-                            message_audio.c.voice_id == voice_id,
+                            key == source_id,
+                            table.c.voice_id == voice_id,
                         )
                         .values(
                             status=SpeechStatus.PENDING.value,
@@ -115,7 +136,7 @@ class PostgresMessageAudioStore(MessageAudioStore):
                             error_code=None,
                             updated_at=func.now(),
                         )
-                        .returning(message_audio)
+                        .returning(table)
                     )
                 ).first()
                 assert updated is not None
@@ -123,7 +144,7 @@ class PostgresMessageAudioStore(MessageAudioStore):
 
     async def complete(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
@@ -133,9 +154,14 @@ class PostgresMessageAudioStore(MessageAudioStore):
         size_bytes: int,
         etag: str,
     ) -> AudioRecord | None:
+        table, key = _source(source_id)
         statement = (
-            update(message_audio)
-            .where(*_matching_pending(message_id, voice_id, text_hash, voice_version))
+            update(table)
+            .where(
+                *_matching_pending(
+                    table, key, source_id, voice_id, text_hash, voice_version
+                )
+            )
             .values(
                 status=SpeechStatus.READY.value,
                 object_key=object_key,
@@ -143,11 +169,11 @@ class PostgresMessageAudioStore(MessageAudioStore):
                 etag=etag,
                 mime_type=artifact.mime_type,
                 duration_ms=artifact.duration_ms,
-                audio_data=None,
+                **({"audio_data": None} if table is message_audio else {}),
                 error_code=None,
                 updated_at=func.now(),
             )
-            .returning(message_audio)
+            .returning(table)
         )
         with _unavailable_on_failure():
             async with self._engine.begin() as connection:
@@ -156,25 +182,30 @@ class PostgresMessageAudioStore(MessageAudioStore):
 
     async def fail(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
         voice_version: str,
         error_code: str,
     ) -> AudioRecord | None:
+        table, key = _source(source_id)
         statement = (
-            update(message_audio)
-            .where(*_matching_pending(message_id, voice_id, text_hash, voice_version))
+            update(table)
+            .where(
+                *_matching_pending(
+                    table, key, source_id, voice_id, text_hash, voice_version
+                )
+            )
             .values(
                 status=case(
-                    (message_audio.c.object_key.is_not(None), SpeechStatus.READY.value),
+                    (table.c.object_key.is_not(None), SpeechStatus.READY.value),
                     else_=SpeechStatus.FAILED.value,
                 ),
                 error_code=error_code,
                 updated_at=func.now(),
             )
-            .returning(message_audio)
+            .returning(table)
         )
         with _unavailable_on_failure():
             async with self._engine.begin() as connection:
@@ -182,25 +213,31 @@ class PostgresMessageAudioStore(MessageAudioStore):
         return None if row is None else _record(row)
 
     async def reset_pending(self) -> int:
-        statement = (
-            update(message_audio)
-            .where(message_audio.c.status == SpeechStatus.PENDING.value)
-            .values(
-                status=case(
-                    (message_audio.c.object_key.is_not(None), SpeechStatus.READY.value),
-                    else_=SpeechStatus.FAILED.value,
-                ),
-                error_code=case(
-                    (message_audio.c.object_key.is_not(None), None),
-                    else_="interrupted",
-                ),
-                updated_at=func.now(),
-            )
-        )
+        count = 0
         with _unavailable_on_failure():
             async with self._engine.begin() as connection:
-                result = await connection.execute(statement)
-        return result.rowcount
+                for table in (message_audio, story_version_audio):
+                    statement = (
+                        update(table)
+                        .where(table.c.status == SpeechStatus.PENDING.value)
+                        .values(
+                            status=case(
+                                (
+                                    table.c.object_key.is_not(None),
+                                    SpeechStatus.READY.value,
+                                ),
+                                else_=SpeechStatus.FAILED.value,
+                            ),
+                            error_code=case(
+                                (table.c.object_key.is_not(None), None),
+                                else_="interrupted",
+                            ),
+                            updated_at=func.now(),
+                        )
+                    )
+                    result = await connection.execute(statement)
+                    count += result.rowcount
+        return count
 
     async def legacy_records(self) -> tuple[AudioRecord, ...]:
         statement = select(message_audio).where(
@@ -214,7 +251,7 @@ class PostgresMessageAudioStore(MessageAudioStore):
 
     async def clear_legacy_audio(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         object_key: str,
@@ -224,7 +261,7 @@ class PostgresMessageAudioStore(MessageAudioStore):
         statement = (
             update(message_audio)
             .where(
-                message_audio.c.message_id == message_id,
+                message_audio.c.message_id == source_id,
                 message_audio.c.voice_id == voice_id,
                 message_audio.c.audio_data.is_not(None),
                 message_audio.c.object_key.is_(None),
@@ -241,6 +278,9 @@ class PostgresMessageAudioStore(MessageAudioStore):
             async with self._engine.begin() as connection:
                 result = await connection.execute(statement)
         return result.rowcount != 0
+
+
+PostgresMessageAudioStore = PostgresAudioStore
 
 
 class PostgresAudioCleanupQueue:
@@ -293,23 +333,26 @@ class PostgresAudioCleanupQueue:
 
 
 def _matching_pending(
-    message_id: int,
+    table: Table,
+    key: Column,
+    source_id: AudioSourceId,
     voice_id: str,
     text_hash: str,
     voice_version: str,
 ) -> tuple[object, ...]:
     return (
-        message_audio.c.message_id == message_id,
-        message_audio.c.voice_id == voice_id,
-        message_audio.c.status == SpeechStatus.PENDING.value,
-        message_audio.c.text_hash == text_hash,
-        message_audio.c.voice_version == voice_version,
+        key == source_id,
+        table.c.voice_id == voice_id,
+        table.c.status == SpeechStatus.PENDING.value,
+        table.c.text_hash == text_hash,
+        table.c.voice_version == voice_version,
     )
 
 
 def _record(row: Row) -> AudioRecord:  # type: ignore[type-arg]
+    data = row._mapping.get("audio_data")
     return AudioRecord(
-        message_id=row.message_id,
+        source_id=row._mapping.get("version_id", row._mapping.get("message_id")),
         voice_id=row.voice_id,
         status=SpeechStatus(row.status),
         text_hash=row.text_hash,
@@ -319,6 +362,6 @@ def _record(row: Row) -> AudioRecord:  # type: ignore[type-arg]
         etag=row.etag,
         mime_type=row.mime_type,
         duration_ms=row.duration_ms,
-        audio_data=bytes(row.audio_data) if row.audio_data is not None else None,
+        audio_data=bytes(data) if data is not None else None,
         error_code=row.error_code,
     )

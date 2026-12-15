@@ -1,42 +1,47 @@
 import asyncio
 from collections.abc import Collection
 
-from smeshariki_ai.speech.models import AudioArtifact, AudioRecord, SpeechStatus
-from smeshariki_ai.speech.store import MessageAudioStore
+from smeshariki_ai.speech.models import (
+    AudioArtifact,
+    AudioRecord,
+    AudioSourceId,
+    SpeechStatus,
+)
+from smeshariki_ai.speech.store import AudioStore
 
 
-class InMemoryMessageAudioStore(MessageAudioStore):
+class InMemoryAudioStore(AudioStore):
     def __init__(self) -> None:
-        self._records: dict[tuple[int, str], AudioRecord] = {}
+        self._records: dict[tuple[AudioSourceId, str], AudioRecord] = {}
         self._lock = asyncio.Lock()
 
-    async def get(self, message_id: int, voice_id: str) -> AudioRecord | None:
+    async def get(self, source_id: AudioSourceId, voice_id: str) -> AudioRecord | None:
         async with self._lock:
-            return self._records.get((message_id, voice_id))
+            return self._records.get((source_id, voice_id))
 
     async def ready_voices(
-        self, message_ids: Collection[int]
-    ) -> dict[int, frozenset[str]]:
+        self, source_ids: Collection[AudioSourceId]
+    ) -> dict[AudioSourceId, frozenset[str]]:
         async with self._lock:
-            ids = set(message_ids)
-            result: dict[int, set[str]] = {}
-            for (message_id, voice_id), record in self._records.items():
-                if message_id in ids and record.has_audio:
-                    result.setdefault(message_id, set()).add(voice_id)
+            ids = set(source_ids)
+            result: dict[AudioSourceId, set[str]] = {}
+            for (source_id, voice_id), record in self._records.items():
+                if source_id in ids and record.has_audio:
+                    result.setdefault(source_id, set()).add(voice_id)
             return {
-                message_id: frozenset(voices) for message_id, voices in result.items()
+                source_id: frozenset(voices) for source_id, voices in result.items()
             }
 
     async def start(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
         voice_version: str,
     ) -> AudioRecord:
         async with self._lock:
-            current = self._records.get((message_id, voice_id))
+            current = self._records.get((source_id, voice_id))
             if current is not None and current.status is SpeechStatus.PENDING:
                 if (
                     current.text_hash == text_hash
@@ -44,7 +49,7 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 ):
                     return current
             record = AudioRecord(
-                message_id=message_id,
+                source_id=source_id,
                 voice_id=voice_id,
                 status=SpeechStatus.PENDING,
                 text_hash=text_hash,
@@ -56,12 +61,12 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 duration_ms=current.duration_ms if current else None,
                 audio_data=current.audio_data if current else None,
             )
-            self._records[(message_id, voice_id)] = record
+            self._records[(source_id, voice_id)] = record
             return record
 
     async def complete(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
@@ -72,11 +77,11 @@ class InMemoryMessageAudioStore(MessageAudioStore):
         etag: str,
     ) -> AudioRecord | None:
         async with self._lock:
-            current = self._records.get((message_id, voice_id))
+            current = self._records.get((source_id, voice_id))
             if not self._matches_pending(current, text_hash, voice_version):
                 return None
             record = AudioRecord(
-                message_id=message_id,
+                source_id=source_id,
                 voice_id=voice_id,
                 status=SpeechStatus.READY,
                 text_hash=text_hash,
@@ -87,12 +92,12 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 mime_type=artifact.mime_type,
                 duration_ms=artifact.duration_ms,
             )
-            self._records[(message_id, voice_id)] = record
+            self._records[(source_id, voice_id)] = record
             return record
 
     async def fail(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         text_hash: str,
@@ -100,7 +105,7 @@ class InMemoryMessageAudioStore(MessageAudioStore):
         error_code: str,
     ) -> AudioRecord | None:
         async with self._lock:
-            current = self._records.get((message_id, voice_id))
+            current = self._records.get((source_id, voice_id))
             if not self._matches_pending(current, text_hash, voice_version):
                 return None
             status = (
@@ -109,7 +114,7 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 else SpeechStatus.FAILED
             )
             record = AudioRecord(
-                message_id=message_id,
+                source_id=source_id,
                 voice_id=voice_id,
                 status=status,
                 text_hash=text_hash,
@@ -122,7 +127,7 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 audio_data=current.audio_data if current else None,
                 error_code=error_code,
             )
-            self._records[(message_id, voice_id)] = record
+            self._records[(source_id, voice_id)] = record
             return record
 
     async def reset_pending(self) -> int:
@@ -133,8 +138,8 @@ class InMemoryMessageAudioStore(MessageAudioStore):
                 if record.status is SpeechStatus.PENDING
             ]
             for record in pending:
-                self._records[(record.message_id, record.voice_id)] = AudioRecord(
-                    message_id=record.message_id,
+                self._records[(record.source_id, record.voice_id)] = AudioRecord(
+                    source_id=record.source_id,
                     voice_id=record.voice_id,
                     status=(
                         SpeechStatus.READY if record.object_key else SpeechStatus.FAILED
@@ -161,7 +166,7 @@ class InMemoryMessageAudioStore(MessageAudioStore):
 
     async def clear_legacy_audio(
         self,
-        message_id: int,
+        source_id: AudioSourceId,
         voice_id: str,
         *,
         object_key: str,
@@ -169,15 +174,15 @@ class InMemoryMessageAudioStore(MessageAudioStore):
         etag: str,
     ) -> bool:
         async with self._lock:
-            record = self._records.get((message_id, voice_id))
+            record = self._records.get((source_id, voice_id))
             if (
                 record is None
                 or record.audio_data is None
                 or record.object_key is not None
             ):
                 return False
-            self._records[(message_id, voice_id)] = AudioRecord(
-                message_id=message_id,
+            self._records[(source_id, voice_id)] = AudioRecord(
+                source_id=source_id,
                 voice_id=voice_id,
                 status=record.status,
                 text_hash=record.text_hash,
@@ -203,3 +208,6 @@ class InMemoryMessageAudioStore(MessageAudioStore):
             and record.text_hash == text_hash
             and record.voice_version == voice_version
         )
+
+
+InMemoryMessageAudioStore = InMemoryAudioStore

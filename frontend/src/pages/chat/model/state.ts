@@ -7,7 +7,6 @@ type News = Awaited<ReturnType<AgentApi["getReportNews"]>>;
 type NoticeKind = "info" | "error";
 
 export interface ChatState extends DialogHistoryState {
-  voice: string;
   user: User | null;
   loggingOut: boolean;
   dialogId: string | null;
@@ -27,7 +26,7 @@ export interface ChatState extends DialogHistoryState {
 }
 
 export const initialState: ChatState = {
-  voice: "aidar", user: null, loggingOut: false, dialogId: null, title: "Новая история",
+  user: null, loggingOut: false, dialogId: null, title: "Новая история",
   messages: [], greeting: false, ready: false, submitting: false, processing: false,
   hydrating: false, transcriptLoaded: false, scrollSignal: 0, switching: false,
   ...initialHistory, library: { status: "loading", stories: [] }, deletingStoryId: null, news: [],
@@ -40,7 +39,6 @@ export function busy(state: ChatState) {
 type Action =
   | DialogHistoryAction
   | { type: "session"; user: NonNullable<ChatState["user"]> }
-  | { type: "voice"; voice: string }
   | { type: "logout"; pending: boolean }
   | { type: "notice"; text: string; kind: NoticeKind }
   | { type: "library"; status: ChatState["library"]["status"]; stories?: StorySummary[] }
@@ -69,7 +67,6 @@ function answer(messages: ChatMessage[], update: (message: ChatMessage) => ChatM
 export function reduceChat(s: ChatState, a: Action): ChatState {
   switch (a.type) {
     case "session": return { ...s, user: a.user };
-    case "voice": return { ...s, voice: a.voice };
     case "logout": return { ...s, loggingOut: a.pending };
     case "notice": return { ...s, notice: { text: a.text, kind: a.kind } };
     case "closed": return { ...s, ready: false, processing: false, submitting: false, notice: null };

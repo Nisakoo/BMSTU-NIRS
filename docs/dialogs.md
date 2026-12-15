@@ -70,6 +70,9 @@ AgentService(
     agent: AgentRunner,
     history_store: HistoryStore,
     event_broker: DialogEventBroker,
+    stories: StoryStore | None = None,
+    *,
+    router: SkillRouter | None = None,
 )
 await AgentService.start_dialog(user_id: UUID) -> UUID
 await AgentService.list_dialogs(user_id: UUID) -> tuple[DialogSummary, ...]
@@ -146,6 +149,14 @@ Production bootstrap использует `PostgresHistoryStore` на общем
 
 ## Поток сообщения
 
+При обычной сборке сервиса выбор [навыка](./agent.md) происходит после
+загрузки истории. Служебный ответ роутера не передаётся клиенту. При
+некорректном выборе после `message_start` следует `message_error` без
+записи сообщения или версии.
+
+Ниже показан успешный ответ в чате. Для [сказок](./stories.md) вместо
+текстовых фрагментов клиент получает ссылку на версию в `message_end`.
+
 ```mermaid
 sequenceDiagram
     participant Client as HTTP-клиент
@@ -153,6 +164,7 @@ sequenceDiagram
     participant Service as AgentService
     participant Broker as DialogEventBroker
     participant Task as Фоновая цепочка
+    participant Router as SkillRouter
     participant Agent
     participant History as HistoryStore
 
@@ -167,10 +179,13 @@ sequenceDiagram
     Service->>Task: создать задачу после хвоста диалога
     Service-->>API: постановка завершена
     API-->>Client: 202 Accepted, X-Run-ID, пустое тело
-    Task->>History: установить running и получить историю
+    Task->>History: установить running
     Service->>Broker: publish(message_start)
     Broker-->>API: message_start
     API-->>Client: SSE message_start
+    Task->>History: получить историю
+    Task->>Router: выбрать навык для сообщения
+    Router-->>Task: assistant
     Task->>Agent: run(history, request)
     loop Финальный текст
         Agent-->>Task: AgentTextDelta
@@ -201,7 +216,7 @@ sequenceDiagram
 | `DELETE /api/v1/dialogs/{dialog_id}` | `204 No Content`: диалог пользователя удалён вместе с сообщениями и оценками (каскад в PostgreSQL); генерация по нему не сохраняется и завершается `message_error`; событие журнала `dialog.deleted` с `dialog_id` | `404 {"detail":"Dialog not found."}` для чужого или несуществующего диалога (чужой не удаляется); `422` для некорректного UUID; `503` при сбое хранилища |
 | `GET /api/v1/dialogs` | `200 OK`, JSON `{"dialogs":[{"dialog_id","title","created_at","updated_at"}]}`: до 50 непустых диалогов пользователя от недавно обновлённых | `503 Service Unavailable` при сбое хранилища |
 | `GET /api/v1/dialogs/{dialog_id}/messages` | `200 OK`, JSON `{"dialog_id","title","messages":[{"id","role","content","created_at","feedback","reported","report","audio_voices"}]}` в порядке сообщений (`id` — число, `feedback` — целый балл 1–5 или `null`, `report` — `null`, `"sent"` (жалоба ждёт разбора) или `"reviewed"` (разобрана, без различия «рассмотрено»/«отклонено»), `reported` — `report !== null`, `audio_voices` — голоса с готовым MP3 в Ceph); у нового диалога `title` равен `null`, `messages` пуст | `404 Not Found` для неизвестного или чужого диалога; `422` для некорректного UUID; `503` при сбое хранилища |
-| `POST /api/v1/dialogs/{dialog_id}/messages/{message_id}/audio` с JSON `{"voice":"aidar"}` или без тела | `202 {"status":"pending"}`; каждый запрос запускает новую генерацию | `404` для чужого/неизвестного/пользовательского сообщения; `422` для неизвестного голоса или ответа длиннее `SPEECH_MAX_TEXT_CHARS`; `503` при ошибке Ceph или отключённой озвучке |
+| `POST /api/v1/dialogs/{dialog_id}/messages/{message_id}/audio` для реплики ассистента ([для сказки используется API версии](./audio.md)) с JSON `{"voice":"aidar"}` или без тела | `202 {"status":"pending"}`; каждый запрос запускает новую генерацию | `404` для чужого/неизвестного/пользовательского сообщения; `422` для неизвестного голоса или ответа длиннее `SPEECH_MAX_TEXT_CHARS`; `503` при ошибке Ceph или отключённой озвучке |
 | `GET /api/v1/dialogs/{dialog_id}/messages/{message_id}/audio?voice=aidar` | `202`, если объекта ещё нет; `200 audio/mpeg` с `ETag`; `200` с `Content-Disposition: attachment` при `&download=1` | `404` для чужого/неизвестного/пользовательского сообщения; `422` для неизвестного голоса; `503` при ошибке Ceph или озвучки |
 | `PUT /api/v1/dialogs/{dialog_id}/messages/{message_id}/feedback` с JSON `{"score": 1–5}` (строгое целое); `DELETE` по тому же адресу | `204 No Content`: оценка поставлена, изменена или снята (снятие отсутствующей оценки тоже `204`) | `404 {"detail":"Message not found."}` для чужого или несуществующего диалога, несуществующего сообщения, сообщения другого диалога и сообщения пользователя; `422` для некорректного `message_id` (не целое или вне 1…2⁶³−1) или тела, в том числе `"other"` без комментария; `503` при сбое хранилища |
 | `POST /api/v1/dialogs/{dialog_id}/messages/{message_id}/report` с JSON `{"reason":"scary"\|"rude"\|"wrong"\|"other"}` и `"comment"` (до 500 символов, обрезается по краям, пустой — как отсутствующий; обязателен только для `"other"`, [report-other-needs-comment](../specs/changes/report-other-needs-comment/spec.md)) | `201 Created`, `{"report_id": n}`: жалоба сохранена с копией текста ответа и запроса перед ним; событие журнала `dialog.report.created` с `dialog_id`, `message_id`, `report_id`, `reason` | `409 {"detail":"Already reported."}` — на этот ответ уже есть жалоба (первая не меняется); `404 {"detail":"Message not found."}` — как у оценки; `422` для некорректного `message_id` (не целое или вне 1…2⁶³−1) или тела; `503` при сбое хранилища |

@@ -165,10 +165,10 @@
     <div class="sai-generation" id="saiGeneration" hidden={library}>
       <News news={$store.news} dismiss={chat.dismissNews} {open} />
       {#key dialogId}
-        <Transcript {dialogId} transcriptLoaded={$store.transcriptLoaded} scrollSignal={$store.scrollSignal} messages={$store.messages} submitting={$store.submitting} processing={$store.processing} greeting={welcome} voice={$store.voice} {actions} {reportId} onreport={id => reportId = id} openVersionId={openStory?.versionId} onstory={showStory} {readingTimes} onstoryvisible={estimateStory} />
+        <Transcript {dialogId} transcriptLoaded={$store.transcriptLoaded} scrollSignal={$store.scrollSignal} messages={$store.messages} submitting={$store.submitting} processing={$store.processing} greeting={welcome} {actions} {reportId} onreport={id => reportId = id} openVersionId={openStory?.versionId} onstory={showStory} {readingTimes} onstoryvisible={estimateStory} />
       {/key}
       <div class="sai-notice" role="status" data-kind={$store.notice?.kind}>{$store.notice?.text ?? ""}</div>
-      <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} {welcome} voice={$store.voice} {settings} chooseVoice={chat.chooseVoice} submit={chat.submit} />
+      <Composer disabled={!$store.ready || !$store.user || $store.loggingOut || $store.hydrating || $store.switching || $store.deletingId !== null} waiting={$store.submitting || $store.processing} {welcome} {settings} submit={chat.submit} />
       {#if narrow && $store.greeting && recent && recent.dialogId !== dialogId}
         <button type="button" class="sai-resume" disabled={locked || !$store.user || $store.loggingOut}
           onclick={() => open(recent.dialogId)}>
@@ -187,7 +187,7 @@
   </main>
   {#if openStory}
     {#key openStory.storyId}
-      <StoryReader story={openStory} minutes={readingTimes.get(openStory.versionId)}
+      <StoryReader audio={chat.audio} story={openStory} minutes={readingTimes.get(openStory.versionId)}
         pinnedVersionId={openPinnedVersionId}
         load={loadStory}
         onpin={chat.pinStory} onunpin={chat.unpinStory}

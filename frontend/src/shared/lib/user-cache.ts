@@ -177,6 +177,10 @@ export function readCachedStoryVersion(userId: string, storyId: string, versionI
   return data as StoryVersion;
 }
 
+export function invalidateCachedStoryVersion(userId: string, story: Pick<StoryRef, "storyId" | "versionId">): void {
+  removeKey(versionKey(userId, story.storyId, story.versionId));
+}
+
 export function writeCachedStoryVersion(userId: string, version: StoryVersion): void {
   const key = versionKey(userId, version.storyId, version.versionId);
   writeJson(key, version);

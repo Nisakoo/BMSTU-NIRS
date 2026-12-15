@@ -1,3 +1,4 @@
+import { createVoiceRequests } from "../../../features/voiceover";
 import type { AgentApi, StoryRef, StoryVersion } from "../../../entities/dialog";
 import { type AuthApi, CHAT_PATH, LOGIN_PATH, SESSION, checkSession, errorCode, refreshSession, type PasswordChange } from "../../../entities/session";
 import { clearTurn, createDialogHistory, rememberDialog, selectedDialog } from "../../../features/dialog-history";
@@ -195,6 +196,7 @@ export function createShelf(api: AgentApi, auth: AuthApi, navigate: (url: string
     openDialog,
     removeDialog,
     listDialogs: () => getState().user ? history.list() : start(),
+    audio: createVoiceRequests(api, withSession, () => getState().user?.id),
     readStory,
     listVersions,
     pin,

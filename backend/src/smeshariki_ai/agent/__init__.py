@@ -13,6 +13,7 @@ from smeshariki_ai.agent.models import (
     LLMTextDelta,
     Message,
     MessageRole,
+    Skill,
     ToolCall,
     ToolDefinition,
     ToolError,
@@ -27,6 +28,7 @@ from smeshariki_ai.agent.providers import (
     LLMProviderError,
     LLMStreamEvent,
 )
+from smeshariki_ai.agent.router import SkillRouter
 from smeshariki_ai.agent.runtime import Agent, AgentStreamEvent
 from smeshariki_ai.agent.tools import Tool, ToolRegistry
 
@@ -51,6 +53,8 @@ __all__ = [
     "LLMTextDelta",
     "Message",
     "MessageRole",
+    "Skill",
+    "SkillRouter",
     "Tool",
     "ToolCall",
     "ToolDefinition",

@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 
-NORMALIZATION_VERSION = "1"
+NORMALIZATION_VERSION = "2"
 
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?…])\s+")
 _PARAGRAPH_BOUNDARY = re.compile(r"\n\s*\n+")
@@ -10,6 +10,8 @@ _SPACE_BEFORE_PUNCTUATION = re.compile(r"\s+([,.;:!?…])")
 _MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _MARKDOWN_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+", re.MULTILINE)
 _MARKDOWN_MARKERS = re.compile(r"(\*\*|__|~~|`)")
+_MARKDOWN_EMPHASIS = re.compile(r"(?<!\w)([*_])([^\s*_][^*_\n]*?)\1(?!\w)")
+_MARKDOWN_BULLET = re.compile(r"^[ \t]*[-+*][ \t]+", re.MULTILINE)
 _HTML_TAG = re.compile(r"</?[a-zA-Z][^>]*>")
 
 
@@ -28,6 +30,8 @@ def normalize_text(text: str) -> str:
     value = _MARKDOWN_LINK.sub(r"\1", value)
     value = _MARKDOWN_HEADING.sub("", value)
     value = _MARKDOWN_MARKERS.sub("", value)
+    value = _MARKDOWN_BULLET.sub("", value)
+    value = _MARKDOWN_EMPHASIS.sub(r"\2", value)
     value = _HTML_TAG.sub("", value)
     lines = []
     for line in value.split("\n"):

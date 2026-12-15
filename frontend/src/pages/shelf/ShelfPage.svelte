@@ -196,7 +196,7 @@
   </main>
   {#if openStory}
     {#key openStory.storyId}
-      <StoryReader story={openStory} minutes={readingTimes.get(openStory.versionId)}
+      <StoryReader audio={shelf.audio} story={openStory} minutes={readingTimes.get(openStory.versionId)}
         pinnedVersionId={openPinnedVersionId}
         load={loadStory}
         onpin={shelf.pin} onunpin={shelf.unpin}

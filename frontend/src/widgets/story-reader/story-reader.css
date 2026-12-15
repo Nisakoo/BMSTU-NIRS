@@ -167,6 +167,9 @@
   overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
 }
+.sai-story-scroll:has(+ .sai-voice-line) {
+  mask-image: linear-gradient(black calc(100% - 32px), transparent);
+}
 .sai-story-scroll:focus-visible { outline: 2px solid var(--play-blue); outline-offset: -2px; }
 .sai-story-paper {
   --reader-gutter: max(clamp(20px, 5vw, 40px), env(safe-area-inset-left), env(safe-area-inset-right));

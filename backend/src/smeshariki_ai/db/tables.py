@@ -179,6 +179,29 @@ message_audio = Table(
 )
 Index("message_audio_object_key_idx", message_audio.c.object_key)
 
+# Story tables and their foreign keys are defined in the story migrations.
+story_version_audio = Table(
+    "story_version_audio",
+    metadata,
+    Column("version_id", Uuid, primary_key=True),
+    Column("voice_id", Text, primary_key=True),
+    Column("status", Text, nullable=False),
+    Column("text_hash", Text, nullable=False),
+    Column("voice_version", Text, nullable=False),
+    Column("object_key", Text),
+    Column("size_bytes", Integer),
+    Column("etag", Text),
+    Column("mime_type", Text),
+    Column("duration_ms", Integer),
+    Column("error_code", Text),
+    Column(
+        "created_at", DateTime(timezone=True), nullable=False, server_default=func.now()
+    ),
+    Column(
+        "updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()
+    ),
+)
+
 audio_object_deletions = Table(
     "audio_object_deletions",
     metadata,

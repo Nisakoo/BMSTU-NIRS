@@ -191,3 +191,9 @@ specs:
       status: done
     - name: my-stories-and-shelf
       status: done
+    - name: skill-router
+      status: done
+    - name: prompt-builder
+      status: done
+    - name: story-reader-audio
+      status: done
